@@ -1,0 +1,75 @@
+name: Windows clean install
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-install.yml'
+      - '.github/verify-windows.ps1'
+      - 'installer/**'
+      - 'install.bat'
+      - 'start.bat'
+permissions:
+  contents: read
+jobs:
+  clean-install:
+    runs-on: windows-2025
+    timeout-minutes: 80
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build release ZIP and extract into an empty directory
+        run: |
+          $drives = @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Name -in 'C','D' })
+          $drives | Format-Table Name,Free
+          $drive = $drives | Where-Object { $_.Name -eq 'D' -and $_.Free -gt 28GB }
+          if (!$drive) { $drive = $drives | Sort-Object Free -Descending | Select-Object -First 1 }
+          $base = Join-Path $drive.Root "Verify$env:GITHUB_RUN_ID"
+          if (Test-Path $base) { throw 'Test directory is not empty' }
+          New-Item $base -ItemType Directory | Out-Null
+          $zip = Join-Path $base SING2MV.zip
+          git archive --format=zip --prefix=SING2MV/ -o $zip HEAD
+          if ($LASTEXITCODE) { throw 'git archive failed' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $base
+          $root = Join-Path $base SING2MV
+          foreach ($name in '.git','.github','runtime','library','config','logs','models','outputs','_deploy','local_data_dir.txt') {
+            if (Test-Path (Join-Path $root $name)) { throw "Unexpected $name in archive" }
+          }
+          $count = (Get-ChildItem $root -Recurse -File -Force).Count
+          $hash = (Get-FileHash $zip).Hash
+          "TEST_ROOT=$root" >> $env:GITHUB_ENV
+          Write-Host "::notice::Windows $([Environment]::OSVersion.Version) - $root - $([int]($drive.Free/1GB)) GiB free - $count files - SHA256 $hash"
+      - name: Run install.bat with empty caches and default model selection
+        run: |
+          Set-Location $env:TEST_ROOT
+          & $env:ComSpec /d /c "call install.bat <nul" 2>&1 | ForEach-Object {
+            $line = "$_" -replace '(https?://[^? ]+)\?\S+', '$1'
+            Write-Host $line
+            if ($line -match '(\[done\]|ERROR in step|^ERROR:|^error:|^Step:|^Caused by:)') {
+              Write-Host "::notice::$line"
+            }
+          }
+          if ($LASTEXITCODE) { throw "install.bat exited with $LASTEXITCODE" }
+      - name: Verify installer checks and three isolated Python environments
+        run: ./.github/verify-windows.ps1 -Stage Installation
+      - name: Verify start.bat, Edge, local APIs, shutdown and restart
+        run: ./.github/verify-windows.ps1 -Stage Startup
+      - name: Report installation diagnostics
+        if: always()
+        run: |
+          if (!$env:TEST_ROOT) { exit 0 }
+          Set-Location $env:TEST_ROOT
+          foreach ($file in 'runtime/install_report.json','logs/install.log','logs/server.log','first.err','second.err') {
+            if (Test-Path $file) {
+              Get-Content $file -Tail 40 | ForEach-Object {
+                $line = $_ -replace '(https?://[^? ]+)\?\S+', '$1'
+                Write-Host $line
+                if ($line -match 'ERROR|failed|Error:|Exception:') { Write-Host "::notice::$line" }
+              }
+            }
+          }
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name,Free
