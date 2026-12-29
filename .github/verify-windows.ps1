@@ -1,5 +1,9 @@
 param([Parameter(Mandatory)][ValidateSet('Installation','Startup')][string]$Stage)
 $ErrorActionPreference = 'Stop'
+trap {
+    Write-Host "::error::Verification line $($_.InvocationInfo.ScriptLineNumber) - $($_.Exception.Message)"
+    exit 1
+}
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:TEST_ROOT -notmatch '^[CD]:\\Verify\d+\\SING2MV$') {
     throw 'Run on a disposable GitHub Windows runner only'
 }
@@ -10,7 +14,9 @@ if ($Stage -eq 'Installation') {
     if ($report.completed -ne $true) { throw 'Incomplete installation' }
     $checks = @($report.checks.PSObject.Properties)
     $failed = @($checks | Where-Object { $_.Value -ne $true })
-    if ($checks.Count -lt 16 -or $failed.Count) { throw "Installation checks failed or missing - $($failed.Name)" }
+    $required = 'torch','demucs','audio_separator','faster_whisper','soundfile','librosa','yt_dlp','PIL','pretty_midi','tinysoundfont','whisper','basic_pitch','ffmpeg_rubberband','models','applio','no_links'
+    $missing = @($required | Where-Object { $_ -notin $checks.Name })
+    if ($missing.Count -or $failed.Count) { throw "Installation checks failed or missing - $($failed.Name) $missing" }
     if (!$report.mediapipe_ok) { throw 'MediaPipe import failed' }
     Write-Host "::notice::$($checks.Count) checks passed - $($report.device), torch $($report.torch), hardware GL=$($report.gpu_mv_render)"
     foreach ($name in 'server','engine','applio') {
@@ -67,6 +73,7 @@ foreach ($pass in 'first','second') {
         if ((Read-SingApi /api/system/status).root -ne $root) { throw 'Server disappeared' }
         $title = (Get-Process -Id $edge[0].ProcessId).MainWindowTitle
         Write-Host "::notice::$pass Edge window title - $title"
+        if ($title -notlike '*SING2MV*') { throw 'Missing or unexpected app title' }
         $prefs = Get-Content runtime/browser/Default/Preferences -Raw | ConvertFrom-Json -AsHashtable
         $folder = & .\runtime\envs\server\Scripts\python.exe -B -c "from app.browser import _windows_downloads; print(_windows_downloads() or '')"
         if (!$folder -or $prefs.download.default_directory -ne $folder) { throw 'Edge download target differs from Windows Downloads' }
@@ -78,5 +85,23 @@ foreach ($pass in 'first','second') {
         Start-Sleep 2
         if (Get-SingBrowser) { throw 'Edge remained open after shutdown' }
         Write-Host "::notice::$pass shutdown completed"
+    }
+    if ($pass -eq 'first') {
+        $record = "library/songs/$songId/song.json"
+        $before = (Get-FileHash -LiteralPath $record).Hash
+        $skipped = @()
+        & $env:ComSpec /d /c "call install.bat <nul" 2>&1 | ForEach-Object {
+            if ("$_" -match '\[skip\] (\w+) \(already done\)') { $skipped += $Matches[1] }
+        }
+        if ($LASTEXITCODE) { throw 'Repeat installation failed' }
+        foreach ($step in 'ffmpeg','deno','engine_env','engine_models','applio','applio_embedders','bytecode') {
+            if ($step -notin $skipped) { throw "Repeat install did not reuse $step" }
+        }
+        if ((Get-FileHash -LiteralPath $record).Hash -ne $before) { throw 'Repeat installation changed the song record' }
+        $again = Get-Content runtime/install_report.json -Raw | ConvertFrom-Json
+        if (!$again.completed -or @($again.checks.PSObject.Properties).Count -lt 16 -or ($again.checks.PSObject.Properties | Where-Object { $_.Value -ne $true })) {
+            throw 'Repeat installation self-check failed'
+        }
+        Write-Host '::notice::Repeat installation reused seven stages and preserved the test record byte for byte'
     }
 }

@@ -19,7 +19,7 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build release ZIP and extract into an empty directory
@@ -36,6 +36,19 @@ jobs:
           if ($LASTEXITCODE) { throw 'git archive failed' }
           Expand-Archive -LiteralPath $zip -DestinationPath $base
           $root = Join-Path $base SING2MV
+          $cacheRoots = @(
+            "$env:LOCALAPPDATA\uv", "$env:LOCALAPPDATA\pip\Cache", "$env:APPDATA\uv",
+            "$env:APPDATA\Applio", "$env:USERPROFILE\.cache\huggingface",
+            "$env:USERPROFILE\.cache\torch", "$env:USERPROFILE\.cache\whisper"
+          )
+          $baseline = @{}
+          foreach ($path in $cacheRoots) {
+            $baseline[$path] = 0
+            if (Test-Path -LiteralPath $path) {
+              $baseline[$path] = [long](Get-ChildItem -LiteralPath $path -File -Force -Recurse | Measure-Object Length -Sum).Sum
+            }
+          }
+          $baseline | ConvertTo-Json | Set-Content "$base/cache-sizes.json"
           foreach ($name in '.git','.github','runtime','library','config','logs','models','outputs','_deploy','local_data_dir.txt') {
             if (Test-Path (Join-Path $root $name)) { throw "Unexpected $name in archive" }
           }
@@ -57,7 +70,7 @@ jobs:
           if ($LASTEXITCODE) { throw "install.bat exited with $LASTEXITCODE" }
       - name: Verify installer checks and three isolated Python environments
         run: ./.github/verify-windows.ps1 -Stage Installation
-      - name: Verify start.bat, Edge, local APIs, shutdown and restart
+      - name: Verify start.bat, Edge, local APIs, repeat install and restart
         run: ./.github/verify-windows.ps1 -Stage Startup
       - name: Download and verify three optional cinema models
         if: "!cancelled() && steps.install.outcome == 'success'"
@@ -69,6 +82,18 @@ jobs:
             if (!(Test-Path "models/$file")) { throw "Missing optional model $file" }
           }
           Write-Host '::notice::Three optional cinema model downloads verified'
+      - name: Check seven external cache locations for growth
+        run: |
+          $base = Split-Path $env:TEST_ROOT
+          $baseline = Get-Content "$base/cache-sizes.json" -Raw | ConvertFrom-Json -AsHashtable
+          foreach ($path in $baseline.Keys) {
+            $bytes = 0
+            if (Test-Path -LiteralPath $path) {
+              $bytes = [long](Get-ChildItem -LiteralPath $path -File -Force -Recurse | Measure-Object Length -Sum).Sum
+            }
+            if ($bytes -gt $baseline[$path]) { throw "External cache grew at $path" }
+          }
+          Write-Host '::notice::No growth in seven external cache directories'
       - name: Report installation diagnostics
         if: always()
         run: |
