@@ -54,9 +54,9 @@ echo  The first run downloads about 10 GB and can take a long time.
 echo  If it stops (for example the network drops), just run it again.
 echo ================================================================
 
-if not exist "%RT%\c_free_before.txt" (
-  powershell -NoProfile -Command "try { (Get-PSDrive C).Free } catch { '' }" > "%RT%\c_free_before.txt"
-)
+rem Measure the Windows volume for this run only, before bootstrapping uv.
+set "SING2MV_SYSTEM_FREE_BEFORE="
+for /f %%B in ('powershell.exe -NoProfile -NonInteractive -Command "try { $system = $env:SystemRoot; if (-not $system) { $system = $env:WINDIR }; (Get-Item -LiteralPath $system -ErrorAction Stop).PSDrive.Free } catch {}"') do set "SING2MV_SYSTEM_FREE_BEFORE=%%B"
 
 if exist "%RT%\uv\uv.exe" goto have_uv
 echo Downloading uv (Python manager)...

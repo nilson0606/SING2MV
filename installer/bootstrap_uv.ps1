@@ -4,9 +4,12 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') | ConvertFrom-Json
-$zip = Join-Path $Runtime 'tmp\uv.zip'
-$staged = Join-Path $Runtime 'tmp\uv.new.exe'
+$id = [Guid]::NewGuid().ToString('N')
+$zip = Join-Path $Runtime "tmp\uv-$id.zip"
+$staged = Join-Path $Runtime "uv\uv-$id.new.exe"
 $dest = Join-Path $Runtime 'uv\uv.exe'
+[void][IO.Directory]::CreateDirectory((Split-Path -Parent $zip))
+[void][IO.Directory]::CreateDirectory((Split-Path -Parent $dest))
 try {
     Invoke-WebRequest -UseBasicParsing -Uri $manifest.uv.url -OutFile $zip
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -23,7 +26,12 @@ try {
         if ($null -eq $entry) { throw 'The verified uv archive does not contain uv.exe' }
         [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $staged, $true)
     } finally { $archive.Dispose() }
-    [IO.File]::Move($staged, $dest)
+    if ([IO.File]::Exists($dest)) {
+        # Keep the installed executable intact if validation or replacement fails.
+        [IO.File]::Replace($staged, $dest, [System.Management.Automation.Language.NullString]::Value)
+    } else {
+        [IO.File]::Move($staged, $dest)
+    }
 } finally {
     [IO.File]::Delete($zip)
     [IO.File]::Delete($staged)

@@ -16,6 +16,7 @@ export default {
   'home.card.mv': 'Make an MV from photos and lyrics, or a quick MV straight from the audio.', 'home.card.cover': 'Train your own voice model and turn a song into your voice.',
   'home.version': 'Version', 'home.build': 'Code date', 'home.build_unknown': 'unknown',
   'home.update_unreleased': 'No release has been published yet.',
+  'home.update_source_missing': 'GitHub could not find the update source. Check the repository, version or access permissions.',
   'home.update_check': 'Check for updates', 'home.update_checking': 'Asking GitHub…',
   'home.update_latest': 'Up to date (latest on GitHub: {0}).',
   'home.update_available': 'An update is available: {0} newer change(s) on GitHub (latest {1}).',

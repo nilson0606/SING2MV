@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -13,6 +16,60 @@ sys.path.insert(0, str(REPO / "installer"))
 import install  # noqa: E402
 
 from app.paths import Paths  # noqa: E402
+
+
+def test_system_free_space_uses_current_launch_or_fresh_measurement(monkeypatch):
+    monkeypatch.setattr(install, "system_drive_free", lambda: 2345)
+    for supplied, expected in (("123456789012", 123456789012), ("", 2345), ("invalid", 2345)):
+        monkeypatch.setenv("SING2MV_SYSTEM_FREE_BEFORE", supplied)
+        assert install.system_drive_free_before() == expected
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows launcher")
+def test_batch_measures_windows_volume(tmp_path):
+    bat = (REPO / "install.bat").read_text(encoding="utf-8")
+    snippet = bat[bat.index('set "SING2MV_SYSTEM_FREE_BEFORE="'):bat.index('if exist "%RT%\\uv\\uv.exe"')]
+    assert "SystemRoot" in snippet and "WINDIR" in snippet
+    harness = tmp_path / "measure.bat"
+    harness.write_text("@echo off\n" + snippet + "echo %SING2MV_SYSTEM_FREE_BEFORE%\n", encoding="ascii")
+    result = subprocess.run(["cmd.exe", "/d", "/c", str(harness)], capture_output=True, text=True,
+                            check=True, timeout=30, env=dict(os.environ, SING2MV_SYSTEM_FREE_BEFORE="stale"))
+    assert int(result.stdout.strip()) > 0
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell bootstrap")
+def test_uv_bootstrap_reentry_and_invalid_download(tmp_path):
+    # Exercise Windows PowerShell 5.1 without network access or executing the fixture.
+    runtime = tmp_path / "runtime"
+    archive = tmp_path / "fixture.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("uv.exe", b"verified fixture")
+    script = tmp_path / "bootstrap_uv.ps1"
+    script.write_bytes((REPO / "installer" / script.name).read_bytes())
+    driver = tmp_path / "driver.ps1"
+    driver.write_text(
+        "$ErrorActionPreference = 'Stop'\n"
+        "function Invoke-WebRequest { param([switch]$UseBasicParsing, $Uri, $OutFile)\n"
+        "  [IO.File]::Copy($Uri, $OutFile) }\n"
+        "& (Join-Path $PSScriptRoot 'bootstrap_uv.ps1') -Runtime (Join-Path $PSScriptRoot 'runtime')\n",
+        encoding="ascii")
+
+    def bootstrap(digest):
+        (tmp_path / "manifest.json").write_text(json.dumps({"uv": {"url": str(archive), "sha256": digest}}))
+        return subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                               "Bypass", "-File", str(driver)], capture_output=True, timeout=30)
+
+    dest = runtime / "uv" / "uv.exe"
+    for attempt in range(2):
+        if attempt:
+            dest.write_bytes(b"previous executable")
+        result = bootstrap(install.sha256_of(archive))
+        assert result.returncode == 0, result.stderr
+        assert dest.read_bytes() == b"verified fixture"
+    assert bootstrap("0" * 64).returncode != 0
+    assert dest.read_bytes() == b"verified fixture"
+    assert not list((runtime / "tmp").iterdir())
+    assert list(dest.parent.iterdir()) == [dest]
 
 
 def test_python_version_is_pinned_to_a_patch_release():

@@ -32,6 +32,49 @@ def test_default_library_follows_root_but_custom_library_stays(root, tmp_path):
     assert Path(settings.load(after)["library_dir"]) == external.resolve()
 
 
+def test_default_library_alias_is_not_persisted(root, tmp_path):
+    from app import settings
+    paths = Paths(root, root)
+    real = tmp_path / "actual-library"
+    real.mkdir()
+    paths.default_library.symlink_to(real, target_is_directory=True)
+    requested = root / "sub" / ".." / "library"
+    if sys.platform == "win32":
+        requested = requested.with_name("LiBrArY")
+    settings.update(paths, {"library_dir": str(requested)})
+    assert "library_dir" not in json.loads(paths.settings_file.read_bytes())
+    assert Path(settings.load(paths)["library_dir"]) == paths.default_library
+
+
+def test_portable_director_normalizes_assets_and_keeps_external_paths(root, monkeypatch):
+    from app.mvstudio import core
+    monkeypatch.setattr(core, "LIBRARY_ROOT", root / "library")
+    sid = "s0123456789"
+    song = core.song_dir(sid)
+    scenes = song / "scenes"
+    scenes.mkdir(parents=True)
+    (scenes / "one.png").touch()
+    alias = root / "alias"
+    alias.symlink_to(song, target_is_directory=True)
+    outside = song / "external"
+    (root / "imports").mkdir()
+    outside.symlink_to(root / "imports", target_is_directory=True)
+    external = [str(outside / "two.png"), str(song / ".." / "other" / "three.png")]
+    value = str(alias / "scenes" / ".." / "scenes" / "one.png")
+    if sys.platform == "win32":
+        value = str(root / "ALIAS" / "scenes" / ".." / "scenes" / "one.png")
+    plan = {"audio": str(alias / "audio.wav"), "resolved_source_dir": str(alias / "scenes"),
+            "shots": [{"photo": name} for name in [value, *external]]}
+    data = {"director_plan": plan, "storyboard_other": {"director_plan": plan}}
+    core._director_paths(data, sid, storing=True)
+    for board in (data, data["storyboard_other"]):
+        stored = board["director_plan"]
+        assert stored["audio"] == "./audio.wav"
+        assert stored["resolved_source_dir"] == "./scenes"
+        assert [s["photo"] for s in stored["shots"]] == ["./scenes/one.png", *external]
+    assert plan["shots"][0]["photo"] == value
+
+
 def test_moving_whisper_audio_and_cache_together(tmp_path):
     from app.mvstudio.align import is_whisper_cache_valid, WHISPER_PIPELINE
     song = tmp_path / "song"

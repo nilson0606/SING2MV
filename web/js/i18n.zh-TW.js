@@ -16,6 +16,7 @@ export default {
   'home.card.mv': '用照片和歌詞做 MV，或用音檔一鍵做快速 MV。', 'home.card.cover': '訓練自己的音色模型，把歌換成你的聲音。',
   'home.version': '版本', 'home.build': '程式日期', 'home.build_unknown': '不明',
   'home.update_unreleased': 'SING2MV 尚未發佈版本。',
+  'home.update_source_missing': 'GitHub 找不到更新來源，請確認倉庫、版本或存取權限。',
   'home.update_check': '檢查更新', 'home.update_checking': '正在詢問 GitHub…',
   'home.update_latest': '已是最新版（GitHub 最新：{0}）。',
   'home.update_available': '有新版：GitHub 上多了 {0} 次更新（最新 {1}）。',

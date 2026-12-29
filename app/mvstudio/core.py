@@ -382,14 +382,19 @@ def _rel_audio(sid: str, value: str) -> str:
 def _director_paths(proj: Dict[str, Any], sid: str, *, storing: bool) -> None:
     """Keep the two boards' library assets portable without changing external imports."""
     root = song_dir(sid)
+    if storing:
+        try:
+            root = root.resolve()
+        except (OSError, ValueError, RuntimeError):
+            return  # A broken link must not prevent saving the rest of the project.
 
     def convert(value):
         if not isinstance(value, str) or not value:
             return value
         if storing and Path(value).is_absolute():
             try:
-                return "./" + Path(value).relative_to(root).as_posix()
-            except ValueError:
+                return "./" + Path(value).resolve().relative_to(root).as_posix()
+            except (OSError, ValueError, RuntimeError):
                 return value
         if not storing and value.startswith("./"):
             part = Path(value[2:])

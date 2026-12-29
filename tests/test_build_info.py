@@ -1,6 +1,8 @@
 """The code date shown on the home page (app/BUILD.txt, filled in by git archive / GitHub's Download ZIP)."""
 from __future__ import annotations
 
+from urllib.error import HTTPError
+
 from app import build
 
 
@@ -29,7 +31,7 @@ def _fake(head_sha: str, compare: dict | None = None, fail: bool = False, tag: s
             raise OSError("offline")
         if path == "releases/latest":
             if tag is None:
-                raise OSError("404: no release")
+                raise HTTPError(path, 404, "no release", {}, None)
             return {"tag_name": tag}
         if path in ("commits/main", f"commits/{tag}"):
             return {"sha": head_sha, "commit": {"committer": {"date": "2026-11-09T11:00:00Z"}}}
@@ -66,7 +68,32 @@ def test_update_check_route(client, monkeypatch):
 
 
 def test_empty_new_repository():
-    from urllib.error import HTTPError
     def empty(path):
         raise HTTPError(path, 409 if path == "commits/main" else 404, "empty", {}, None)
+
     assert build.check_update(empty) == {"state": "unreleased", "repo": "https://github.com/nilson0606/SING2MV"}
+
+
+def test_missing_update_source_is_not_an_offline_or_empty_repository():
+    for tag in (None, "v1"):
+        calls = []
+
+        def missing(path):
+            calls.append(path)
+            if tag and path == "releases/latest":
+                return {"tag_name": tag}
+            raise HTTPError(path, 404, "not found", {}, None)
+
+        assert build.check_update(missing) == {"state": "source_missing", "repo": build.REPO_URL}
+        assert calls == ["releases/latest", f"commits/{tag or 'main'}"]
+
+
+def test_release_service_error_does_not_offer_unpublished_code():
+    calls = []
+
+    def unavailable(path):
+        calls.append(path)
+        raise HTTPError(path, 503, "service unavailable", {}, None)
+
+    assert build.check_update(unavailable)["state"] == "offline"
+    assert calls == ["releases/latest"]

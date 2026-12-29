@@ -13,6 +13,8 @@
 /outputs/
 /config/
 /docs_old/
+# Local review notes
+ToCodex*.md
 # Python
 __pycache__/
 *.pyc

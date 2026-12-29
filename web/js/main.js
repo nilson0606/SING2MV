@@ -159,6 +159,7 @@ async function checkUpdate() {
       ahead: () => t('home.update_ahead'),
       unknown: () => t('home.update_unknown', latest),
       unreleased: () => t('home.update_unreleased'),
+      source_missing: () => t('home.update_source_missing'),
       offline: () => t('home.update_offline'),
     }[r.state] || (() => t('home.update_offline'));
     out.className = 'small' + (r.state === 'update' ? ' update-new' : ' muted');

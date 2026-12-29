@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import subprocess
 from pathlib import Path
+from urllib.error import HTTPError
 
 _FILE = Path(__file__).with_name("BUILD.txt")
 _cache: dict[str, str | None] | None = None
@@ -59,7 +60,7 @@ def _github(path: str) -> dict:
 
 
 def check_update(fetch=_github) -> dict:
-    """{"state": "latest" | "update" | "ahead" | "unknown" | "offline" | "unreleased", "behind": n, "latest": {commit, date, tag}}.
+    """States: latest, update, ahead, unknown, offline, unreleased, source_missing.
     "update": the latest release has n more changes than this copy; "ahead": this copy has changes the release
     does not (development, or installed before the release was published); "unknown": this copy's commit is not
     known (no code date) or not on GitHub."""
@@ -68,12 +69,19 @@ def check_update(fetch=_github) -> dict:
         try:
             release = fetch("releases/latest")
             ref = str(release["tag_name"])
-        except Exception:  # noqa: BLE001 - no release yet: compare with main
+        except HTTPError as exc:
+            if exc.code != 404:
+                return {"state": "offline", "repo": REPO_URL}
+            # The first release may not exist yet. Check main before reporting a missing source.
             release, ref = None, "main"
         head = fetch(f"commits/{ref}")
-    except Exception as exc:  # empty GitHub repository, no network, or rate limit
-        if getattr(exc, "code", None) == 409 and ref == "main":
+    except HTTPError as exc:
+        if exc.code == 409 and release is None:
             return {"state": "unreleased", "repo": REPO_URL}
+        if exc.code == 404:
+            return {"state": "source_missing", "repo": REPO_URL}
+        return {"state": "offline", "repo": REPO_URL}
+    except Exception:  # noqa: BLE001 - network or response error
         return {"state": "offline", "repo": REPO_URL}
     latest = {"commit": str(head.get("sha", ""))[:7], "tag": release["tag_name"] if release else None,
               "date": str(((head.get("commit") or {}).get("committer") or {}).get("date", ""))[:10]}

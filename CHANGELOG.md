@@ -6,9 +6,10 @@
 - Renamed the app, launcher, interface, worker environment variables and documentation to SING2MV.
 - The local server listens on port 9701 so it can run alongside the original installation.
 - Director imports accept both v1 schema names. Exports use `sing2mv.director.v1`. When a sibling My_song folder is absent, imports can find assets in OneDrive/My_song.
-- The previous GitHub repository remains the source for manual update checks.
+- Manual update checks use the latest release of `nilson0606/SING2MV`, or its `main` branch before the first release.
 
 ### Added
+- **Per-shot facial expressions** in MV Studio. The optional `micro_pose` field in `director.json` controls blinking, brow movement and mouth expression. Existing shots keep their original behavior.
 - **MV Studio YouTube description (`.txt`) editor & `director.json` support** (`app/mvstudio/core.py`, `app/mvstudio/director.py`, `app/api_mv.py`, `DIRECTOR_JSON_SPEC.md`, `web/mv/index.html`, `web/mv/i18n.en.json`, `tests/test_mv_youtube_txt.py`):
   - Added a `📝 YT 說明檔 (.txt)` button and native `<dialog>` editor in the MV Studio preview action bar to view, paste, load from `.txt`, generate a draft from project credits/lyrics, copy, edit, save (syncing `<project>/output/<title>_YT說明.txt`), and download UTF-8 YouTube descriptions with live 5,000-character count and unsaved-changes confirmation.
   - Added optional top-level `youtube_description` field support across `director.json` import/validation, project save/reload, Simple ↔ Director board switching, and template export (preserving hashtags like `#AI翻唱` verbatim, and keeping existing edits when omitted on re-import), documented in `DIRECTOR_JSON_SPEC.md` (`rule.md`) Sections 0, 1, 1.3, 3.1, and 4.

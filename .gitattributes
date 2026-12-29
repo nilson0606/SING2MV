@@ -10,3 +10,4 @@
 *.jpg binary
 app/BUILD.txt export-subst
 .github export-ignore
+ToCodex*.md export-ignore

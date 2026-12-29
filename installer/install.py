@@ -4,8 +4,8 @@ Runs with the server environment's Python and only uses the standard library.
 Every step is resumable: finished steps are recorded in runtime/install_state.json
 and skipped next time, so if the network drops you just run install.bat again.
 
-All files go under the application folder. Before/after free space on C: is
-measured and reported, to prove nothing large was written there.
+System drive free space is measured for each run. The change also includes
+activity from other programs.
 """
 from __future__ import annotations
 
@@ -233,6 +233,12 @@ def system_drive_free() -> int | None:
         return shutil.disk_usage(system).free
     except OSError:
         return None
+
+
+def system_drive_free_before() -> int | None:
+    """Use this launcher's measurement, never an old installation's saved baseline."""
+    value = os.environ.get("SING2MV_SYSTEM_FREE_BEFORE", "")
+    return int(value) if value.isdecimal() and len(value) <= 20 else system_drive_free()
 
 
 # ---------------------------------------------------------------- steps
@@ -528,12 +534,7 @@ def main() -> int:
     detach_python_links()
 
     state = load_state()
-    if "c_free_before" not in state:
-        before_file = RT / "c_free_before.txt"
-        try:
-            state["c_free_before"] = int(before_file.read_text(encoding="ascii").strip())
-        except (OSError, ValueError):
-            state["c_free_before"] = system_drive_free()
+    before = system_drive_free_before()
     device, gpu = detect_gpu()
     if state.get("device") != device:
         state["device"] = device
@@ -570,7 +571,6 @@ def main() -> int:
         log(f"[done] {name} in {time.time() - t0:.0f} s")
 
     after = system_drive_free()
-    before = state.get("c_free_before")
     delta = (before - after) if (before is not None and after is not None) else None
     sc = state.get("selfcheck", {})
     report = {

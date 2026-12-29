@@ -192,8 +192,11 @@ def update(paths: Paths, changes: dict[str, Any]) -> dict[str, Any]:
         # Resolve the bundled library from the current root on every launch.
         # Only an explicitly selected non-default location needs persistence.
         stored = dict(data)
-        if Path(data["library_dir"]) == paths.default_library:
-            stored.pop("library_dir")
+        library = Path(data["library_dir"])
+        # A disconnected external library must not block unrelated settings changes.
+        with suppress(OSError, ValueError, RuntimeError):
+            if library == paths.default_library or library.resolve() == paths.default_library.resolve():
+                stored.pop("library_dir")
         atomic_write_json(paths.settings_file, stored)
         _last_good[str(paths.settings_file)] = stored
         return data
