@@ -15,7 +15,7 @@ sent to the service you chose. (YouTube import, downloads and the update check u
 
 ## Quick start (Windows 10/11)
 
-1. Locate **SING2MV.zip**. For an existing installation, go directly to step 3.
+1. [Download **SING2MV.zip**](https://github.com/nilson0606/SING2MV/releases/latest/download/SING2MV.zip) or [browse all releases](https://github.com/nilson0606/SING2MV/releases). If you already have the current version, go to step 3.
    Before extracting, right-click the ZIP →
    *Properties*; if there is an *Unblock* box at the bottom, tick it and press *OK*. Then right-click → *Extract
    All…* and choose `D:\`: you get `D:\SING2MV`. The path must have only English letters and digits. Nothing
@@ -44,7 +44,7 @@ To update, copy the new files **over** the old folder; your songs, recordings, v
 touched.
 
 1. Press **Shut down** at the top right of SING2MV and wait until the window closes.
-2. Locate the new **SING2MV.zip**. Right-click the ZIP → *Properties* → tick *Unblock* → *OK* (skip if there
+2. [Download the latest **SING2MV.zip**](https://github.com/nilson0606/SING2MV/releases/latest/download/SING2MV.zip). Right-click the ZIP → *Properties* → tick *Unblock* → *OK* (skip if there
    is no such box).
 3. Extract it anywhere (e.g. Downloads); you get a `SING2MV` folder.
 4. Open this new `SING2MV`, select everything (Ctrl + A), copy, and paste it into your SING2MV folder (the one

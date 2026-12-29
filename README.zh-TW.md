@@ -13,7 +13,7 @@
 
 ## 快速開始（Windows 10／11）
 
-1. 準備 **SING2MV.zip**。本機已安裝完成時，直接執行第 3 步。
+1. [下載 **SING2MV.zip**](https://github.com/nilson0606/SING2MV/releases/latest/download/SING2MV.zip) 或[查看所有發行版本](https://github.com/nilson0606/SING2MV/releases)。本機已安裝最新版時，直接執行第 3 步。
    解壓縮前，在 ZIP 上按右鍵 →「內容」，最下面有「解除封鎖」就勾起來按「確定」。
    接著按右鍵 →「解壓縮全部…」，目的地選 `D:\`，就會得到 `D:\SING2MV`。路徑只能有英文和數字。電腦不需要先裝任何東西。
    解壓縮後雙擊資料夾裡的 `MANUAL.html`，安裝前就能先看完整手冊。
@@ -34,7 +34,7 @@ Python、模型、快取、暫存檔全部裝在這個資料夾裡，不會裝�
 更新只要把新版的檔案**覆蓋**到原本的資料夾，你的歌曲、錄音、音色模型和設定都不會被動到。
 
 1. 在 SING2MV 右上角按 **全部關閉**，等視窗關掉。
-2. 準備新版 **SING2MV.zip**，在 ZIP 上按右鍵 →「內容」→ 勾「解除封鎖」→「確定」（沒有這個勾選框就略過）。
+2. [下載最新版 **SING2MV.zip**](https://github.com/nilson0606/SING2MV/releases/latest/download/SING2MV.zip)，在 ZIP 上按右鍵 →「內容」→ 勾「解除封鎖」→「確定」（沒有這個勾選框就略過）。
 3. 解壓縮到任何暫存位置（例如「下載」資料夾），會得到 `SING2MV` 資料夾。
 4. 打開這個新的 `SING2MV`，全選（Ctrl + A）、複製，貼到原本的安裝資料夾（放 `start.bat` 的那個），跳出詢問時選「**取代目的地中的檔案**」。
 5. 雙擊 **start.bat**，確認首頁顯示 SING2MV 與正確的程式資料夾。

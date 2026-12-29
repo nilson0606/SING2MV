@@ -2,11 +2,17 @@
 
 ## Unreleased
 
-### SING2MV local edition
+## v1.0.0 (2026-12-29)
+
+First public release of SING2MV for Windows. SING2MV starts its own version history at v1.0.0.
+
+### Windows application
 - Renamed the app, launcher, interface, worker environment variables and documentation to SING2MV.
 - The local server listens on port 9701 so it can run alongside the original installation.
 - Director imports accept both v1 schema names. Exports use `sing2mv.director.v1`. When a sibling My_song folder is absent, imports can find assets in OneDrive/My_song.
 - Manual update checks use the latest release of `nilson0606/SING2MV`, or its `main` branch before the first release.
+- The installer measures the Windows system drive on each run. Reinstalling reuses completed installation steps.
+- Director projects keep local library assets portable. Update checks distinguish a missing source from a connection failure.
 
 ### Added
 - **Per-shot facial expressions** in MV Studio. The optional `micro_pose` field in `director.json` controls blinking, brow movement and mouth expression. Existing shots keep their original behavior.
@@ -22,7 +28,11 @@
   - Upgraded `手動調整字幕時間（N 句）` (`web/js/qmv-lyrics.js`) into a clearly clickable expandable bar with an accent border and dynamic `點擊展開` / `點擊收合` pill badge.
 - **Library lyric picture larger overlay default & subtitle size selector** (`workers/lyric_video.py`, `app/api_lyricvideo.py`, `web/js/lyric-video.js`, `web/js/i18n.zh-TW.js`, `web/js/i18n.en.js`, `web/manual/manual.zh-TW.html`, `web/manual/manual.en.html`, `tests/test_lyric_video.py`): enlarged default subtitle size for `"overlay"` (`字幕疊在原本的畫面上`) by ~52% (`h * 0.05` → `0.076`, `54 px` → `82 px` at 1080p; portrait cap `w * 0.048` → `0.072`, `29 px` → `44 px` on `608x1080`) while keeping `"plain"` at `92 px` default, and added a remembered `font_size` selector (`small` / `medium` / `large` / `xlarge`, scales `0.8` / `1.0` / `1.2` / `1.4`) with full backward compatibility for existing lyric pictures without `font_size`.
 
-## v1.4.0 (2026-12-28)
+## Earlier development history
+
+The following entries belong to earlier projects. Their version numbers are independent of SING2MV releases.
+
+## Legacy build v1.4.0 (2026-12-28)
 
 Update: copy the files over as in *Updating* in the README. No need to re-run `install.bat`.
 
@@ -37,7 +47,7 @@ Update: copy the files over as in *Updating* in the README. No need to re-run `i
 ### Fixed
 - **Sing post-production preset loudness matching (`levelMatch`)** (`web/sing/recording-soften.mjs`, `web/sing/recording-process.mjs`, `web/sing/recording-stages.mjs`, `web/sing/recording-scenes.mjs`, `web/sing/recording-post.mjs`, `web/sing/recording-stage-ui.mjs`, `web/sing/i18n-catalog.mjs`, `tests/test_sing_presets.py`, `tests/test_sing_segment_ui.py`): added opt-in K-weighted dry-vocal level matching (`levelMatch: true`) so built-in presets change timbre without pushing vocals +7–12 dB louder or pulling the backing track down after loudness normalization, while keeping legacy saved recipes without `levelMatch` bit-for-bit unchanged. Includes a clean dry-tone cache key with baseline `raw` caching and 0-render dry fast-path, a `-50 dBFS` secondary gate fallback for very quiet vocals, `levelMatch` preservation across `setEffects()` / `readEffects()` / `#post-effects-reset` / `stageRecipe()` / `applyPackage()` / A-B switching, and an advisory volume-reset notice (without altering user sliders) when upgrading a legacy non-100% mix to a new preset.
 
-## v1.3.0 (2026-12-27)
+## Legacy build v1.3.0 (2026-12-27)
 
 Update: copy the files over as in *Updating* in the README. No need to re-run `install.bat`.
 
@@ -120,7 +130,7 @@ Update: copy the files over as in *Updating* in the README. No need to re-run `i
 ### Removed
 - MV Studio: removed the top-left red badge feature (`badge` / `badge_enabled` fields, drawing code, cache key, UI checkbox/input, live preview badge, and i18n strings) from `app/mvstudio/core.py`, `app/api_mv.py`, `web/mv/index.html`, and `web/mv/i18n.en.json`. Legacy `project.json` files containing those keys load cleanly with the keys stripped and no longer draw the badge.
 
-## v1.2.0 (2026-12-20)
+## Legacy build v1.2.0 (2026-12-20)
 
 Run `install.bat` once after updating if you want the optional hair and clothing mask model (it is also offered by
 the MV page's model button). Nothing else needs reinstalling.
@@ -156,7 +166,7 @@ the MV page's model button). Nothing else needs reinstalling.
 - `installer/requirements/engine.lock.txt` now pins `moderngl`, `glcontext` and `mediapipe` (as installed by
   v1.1.0's fallback), so a fresh install gets the GPU Cinema packages from the lock file.
 
-## v1.1.0 (2026-12-19)
+## Legacy build v1.1.0 (2026-12-19)
 
 Run `install.bat` once after updating: it adds `moderngl` and `mediapipe` to the engine environment and, inside
 OneDrive, moves where the runtime lives (see the first entry).
@@ -180,7 +190,7 @@ OneDrive, moves where the runtime lives (see the first entry).
   storyboard (shots with timing, picture, camera and cinematography fields, credits, cinema settings) written by an
   AI or by hand; a template and the rule text can be copied from the MV page for an AI to follow.
 
-## v1.0.0 (2026-12-18)
+## Legacy build v1.0.0 (2026-12-18)
 
 First release of **SING2MV_OneDrive**, the copy of SING2MV that is installed and runs entirely inside a OneDrive
 folder (here `D:\OneDrive\SING2MV`). Based on SING2MV v1.1.1; versions of this copy start again at v1.0.0. Updating
@@ -211,7 +221,7 @@ pinned to 3.12.16).
 - Song media (`/media`) is sent with `Cache-Control: no-cache`, so the browser never plays a kept copy of a file
   that has since been replaced.
 
-## v1.1.1 (2026-12-13)
+## Legacy build v1.1.1 (2026-12-13)
 
 ### Added / Changed
 - Library, lyric picture: **🎧 Transcribe the lyrics** (「自動聽寫歌詞」) for a song without lyrics. What Whisper
@@ -228,7 +238,7 @@ pinned to 3.12.16).
   `server.log`), added 11-12 to find a freeze of the SING2MV window during the audio-shift preview. The freeze has
   not come back. Closing the preview's audio device when it stops (the fix found then) stays.
 
-## v1.1.0 (2026-12-11)
+## Legacy build v1.1.0 (2026-12-11)
 
 ### Added / Changed
 - Sing page, post-production (`web/sing/recording-store.mjs`, `web/sing/recording-post.mjs`, `web/sing/recording.mjs`,
@@ -376,14 +386,14 @@ pinned to 3.12.16).
   adjacent segment numbers (`6（第 6／7 段）｜mm:ss.sss`, English template `6 (Seg 6/7) | mm:ss.sss`), verified by
   `tests/test_sing_segment_ui.py`.
 
-## v1.0.1 (2026-12-06)
+## Legacy build v1.0.1 (2026-12-06)
 
 - Sing page, post-production: fix `vocalEffects()` default-echo normalization and align HTML slider `step` increments
   (`#post-hpf`, `#post-reverb-decay`, `#post-reverb-brightness`, plus `studio_silky_gemini` `deessHz`) so all 10 studio
   mastering presets and all 7 spatial scenes stay selected in their dropdowns cleanly instead of snapping back to
   custom. In v1.0.0, 9 of these 17 choices snapped back to custom right after being picked.
 
-## v1.0.0 (2026-12-06)
+## Legacy build v1.0.0 (2026-12-06)
 
 First official release; the dated releases before it (2026.11.12 to 2026.12.02) led up to it.
 
@@ -469,7 +479,7 @@ First official release; the dated releases before it (2026.11.12 to 2026.12.02) 
   the file picker restricts selection to image files.
 - Server (`server.py`): preserve an existing `Cache-Control` response header instead of overwriting it.
 
-## 2026.12.02
+## Legacy build 2026.12.02
 
 - Sing page, segment takes: the take count no longer says there is no three-take limit (zh/en).
 - Sing page: rescoring only scores again. The next takes always use the input latency (the value the latency
@@ -507,7 +517,7 @@ First official release; the dated releases before it (2026.11.12 to 2026.12.02) 
   does not divide), so the text layer (text and vignette) went on a frame late. The moving photos are put
   back on exact frame times before the text layer goes on (`core.motion_head`).
 
-## 2026.11.28
+## Legacy build 2026.11.28
 
 - MV render: the encoding step shows how far it is. The bar stood at 70 % for the whole step (minutes with camera
   motion); ffmpeg now reports its progress (`-progress pipe:1`) and about once a second the bar moves towards 91 % and
@@ -547,7 +557,7 @@ First official release; the dated releases before it (2026.11.12 to 2026.12.02) 
   (before, the one pair moved the whole line). Each side stops 0.3 s from the other and never pushes it; the start
   stops at 0. 📍 is unchanged (it moves the line to the player time and keeps its length). Manuals updated.
 
-## 2026.11.24
+## Legacy build 2026.11.24
 
 - MV page: the 「這首歌的音檔」 menu also lists the song's saved takes of the sing page (the list of its 錄音後處理:
   whole takes, segment mixes, versions saved from post-production; not single segments, not takes waiting in 待確認),
@@ -566,7 +576,7 @@ First official release; the dated releases before it (2026.11.12 to 2026.12.02) 
   「片段試聽目前設定」). Sing page manual (en): rewritten as a full translation of the zh manual, same sections, anchors
   and contents, with the labels of the English page.
 
-## 2026.11.20
+## Legacy build 2026.11.20
 
 - Sing page, recording post-production: **vocal fade out / in** ranges under Region volume. 「淡出至 0」 takes the
   singer's vocal down to 0 over its range and keeps it at 0 until the next 「從 0 淡入」, which brings it back; any number
@@ -619,7 +629,7 @@ First official release; the dated releases before it (2026.11.12 to 2026.12.02) 
   already have cards keep theirs (cards drawn before have no `follow`: 故事線). A request without
   `follow` plans 照歌詞. Story-line plans are unchanged (1,135 cards of 40 songs compared card by card).
 
-## 2026.11.18
+## Legacy build 2026.11.18
 
 - Picture cards, a second style: 「畫風：AI 繪圖」 beside 「極簡」 (which stays the default and is unchanged).
   The plan of a card is the same (where, in what light, who does what, what else is there);
@@ -841,7 +851,7 @@ First official release; the dated releases before it (2026.11.12 to 2026.12.02) 
 - Picture cards, a second round of words (62 more groups: 床, 病, 壓力, 婚禮, 城堡…; 帶, 藏, 停, 穿越, 轉, 破, 守, 盛開,
   握, 慶祝…; 清楚, 滿, 小, 傻, 荒涼, 短暫, 繁華, 坎坷, 到底, 漸漸, 完全, 最後…): about 1,200 words in 199 groups now.
 
-## 2026.11.15
+## Legacy build 2026.11.15
 
 - Full MV: 「🎨 產生簡易圖卡」 (simple cards) in the photo step, for an MV without photos. For every part of
   the timeline that shows no photo (lyric lines, intro, interludes, outro) the app draws a 1920x1080
@@ -918,7 +928,7 @@ First official release; the dated releases before it (2026.11.12 to 2026.12.02) 
 - `app/t2s_chars.txt`: Traditional → Simplified characters from OpenCC (Apache-2.0), only for comparing lyrics
   with recognized text (see THIRD_PARTY.md).
 
-## 2026.11.13
+## Legacy build 2026.11.13
 
 - Library: 「準備分軌」 stops a running 「音軌平移」 preview first (on the GPU machine the window's drawing stopped
   the moment a separation started while the preview played, until the window was hidden and shown again). When a
@@ -932,12 +942,12 @@ First official release; the dated releases before it (2026.11.12 to 2026.12.02) 
   hall, so raising a slider gives the hall sound. A new first scene 「不加殘響與回聲（預設）」 matches this state and
   turns both off in one click; 「大廳 · 一般流行」 is no longer marked as the default. Saved copies keep their settings.
 
-## 2026.11.12.2
+## Legacy build 2026.11.12.2
 
 - Library, 「音軌平移」: a second highlighted line explains 「套用」 (only it changes the files, the originals are
   deleted; separate and sing afterwards, after which the song can no longer be shifted), in the box and both manuals.
 
-## 2026.11.12
+## Legacy build 2026.11.12
 
 - Releases: SING2MV is published as GitHub releases named by date (e.g. 2026.11.12) with **SING2MV.zip**
   attached; the README and the manual download it from `releases/latest/download/SING2MV.zip`, and GitHub counts
@@ -1358,7 +1368,7 @@ Parity with the three old programs (every small tuning, preview and check they h
 - Library song page: sections fold (remembered), with one-line summaries; saved-stem rows
   fold their children; long "used by" lists are shortened.
 
-## 0.1.0 — first complete version
+## Legacy build 0.1.0 — first complete version
 
 - One program and one song library for sing & record, AI cover and lyric MV.
 - Installer that keeps everything inside the application folder (uv, Python
