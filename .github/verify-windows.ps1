@@ -11,9 +11,7 @@ if ($Stage -eq 'Installation') {
     $checks = @($report.checks.PSObject.Properties)
     $failed = @($checks | Where-Object { $_.Value -ne $true })
     if ($checks.Count -lt 16 -or $failed.Count) { throw "Installation checks failed or missing - $($failed.Name)" }
-    foreach ($key in 'mediapipe_ok','cinema_depth_model','cinema_face_model') {
-        if (!$report.$key) { throw "Missing $key" }
-    }
+    if (!$report.mediapipe_ok) { throw 'MediaPipe import failed' }
     Write-Host "::notice::$($checks.Count) checks passed - $($report.device), torch $($report.torch), hardware GL=$($report.gpu_mv_render)"
     foreach ($name in 'server','engine','applio') {
         $python = Join-Path $root "runtime\envs\$name\Scripts\python.exe"
@@ -67,6 +65,12 @@ foreach ($pass in 'first','second') {
             throw 'Private Edge app did not stay running'
         }
         if ((Read-SingApi /api/system/status).root -ne $root) { throw 'Server disappeared' }
+        $title = (Get-Process -Id $edge[0].ProcessId).MainWindowTitle
+        Write-Host "::notice::$pass Edge window title - $title"
+        $prefs = Get-Content runtime/browser/Default/Preferences -Raw | ConvertFrom-Json -AsHashtable
+        $folder = & .\runtime\envs\server\Scripts\python.exe -B -c "from app.browser import _windows_downloads; print(_windows_downloads() or '')"
+        if (!$folder -or $prefs.download.default_directory -ne $folder) { throw 'Edge download target differs from Windows Downloads' }
+        Write-Host "::notice::$pass Edge download preference matches Windows Downloads"
         Write-Host "::notice::$pass launch - same private Edge process and server still up after 20 seconds"
     } finally {
         Invoke-RestMethod -NoProxy -TimeoutSec 10 -Headers $headers -Uri "$base/api/system/shutdown" -Method Post -ContentType application/json -Body '{}' | Out-Null

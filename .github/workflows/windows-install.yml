@@ -44,12 +44,13 @@ jobs:
           "TEST_ROOT=$root" >> $env:GITHUB_ENV
           Write-Host "::notice::Windows $([Environment]::OSVersion.Version) - $root - $([int]($drive.Free/1GB)) GiB free - $count files - SHA256 $hash"
       - name: Run install.bat with empty caches and default model selection
+        id: install
         run: |
           Set-Location $env:TEST_ROOT
           & $env:ComSpec /d /c "call install.bat <nul" 2>&1 | ForEach-Object {
             $line = "$_" -replace '(https?://[^? ]+)\?\S+', '$1'
             Write-Host $line
-            if ($line -match '(\[done\]|ERROR in step|^ERROR:|^error:|^Step:|^Caused by:)') {
+            if ($line -match '(\[done\]|ERROR in step|^ERROR:|^error:|^\s*Step:|^\s*Caused by:|Exception:|Error:)') {
               Write-Host "::notice::$line"
             }
           }
@@ -58,6 +59,16 @@ jobs:
         run: ./.github/verify-windows.ps1 -Stage Installation
       - name: Verify start.bat, Edge, local APIs, shutdown and restart
         run: ./.github/verify-windows.ps1 -Stage Startup
+      - name: Download and verify three optional cinema models
+        if: "!cancelled() && steps.install.outcome == 'success'"
+        run: |
+          Set-Location $env:TEST_ROOT
+          & .\runtime\envs\engine\Scripts\python.exe -I -B installer/fetch_models.py --only-cinema
+          if ($LASTEXITCODE) { throw 'Optional cinema downloads failed' }
+          foreach ($file in 'depth/depth-v2.onnx','face/face_landmarker.task','face/selfie_multiclass_256x256.tflite') {
+            if (!(Test-Path "models/$file")) { throw "Missing optional model $file" }
+          }
+          Write-Host '::notice::Three optional cinema model downloads verified'
       - name: Report installation diagnostics
         if: always()
         run: |
