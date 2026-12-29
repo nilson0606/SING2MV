@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SING2MV manual</title>
+<style>
+:root { --bg:#0f1317; --panel:#1b232b; --line:#2c3945; --text:#dbe6ee; --muted:#8a9aa8; --accent:#3dd9f5; --warn:#f2b84b; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 "Segoe UI","Microsoft JhengHei",system-ui,sans-serif; }
+header { padding:22px 24px 10px; border-bottom:1px solid var(--line); }
+header h1 { margin:0; letter-spacing:.08em; } header h1 span { color:var(--accent); }
+.wrap { display:grid; grid-template-columns:240px 1fr; gap:24px; max-width:1180px; margin:0 auto; padding:18px 16px 60px; }
+nav { position:sticky; top:12px; align-self:start; font-size:.92em; }
+nav a { display:block; color:var(--muted); text-decoration:none; padding:3px 0; } nav a:hover { color:var(--accent); }
+main section { background:var(--panel); border:1px solid #0b0f12; border-radius:10px; padding:16px 20px; margin-bottom:16px; }
+h2 { margin:0 0 .5em; font-size:1.2rem; color:var(--accent); } h3 { margin:1.1em 0 .3em; font-size:1rem; }
+code, kbd { background:#0b1014; border:1px solid var(--line); border-radius:4px; padding:0 5px; font-family:Consolas,monospace; font-size:.92em; }
+.note { border-left:3px solid var(--warn); padding:4px 12px; color:#e9d8b0; background:#2a2414; border-radius:4px; }
+table { border-collapse:collapse; width:100%; } td, th { border:1px solid var(--line); padding:5px 8px; text-align:left; vertical-align:top; }
+a { color:var(--accent); }
+@media (max-width:820px) { .wrap { grid-template-columns:1fr; } nav { position:static; } }
+</style>
+</head>
+<body>
+<header><h1>SING<span>2</span>MV</h1><p>Sing &amp; record, AI cover and lyric music videos in one program. This is the master (English) manual; the Chinese manual is a translation of it. New here? Start with “2. Getting started”.</p></header>
+<div class="wrap">
+<nav>
+<a href="#overview">1. Overview</a>
+<a href="#quickstart">2. Getting started, step by step</a>
+<a href="#install">3. Installation details</a>
+<a href="#start">4. Start and shut down</a>
+<a href="#library">5. Song library</a>
+<a href="#sing">6. Sing &amp; record</a>
+<a href="#cover">7. AI cover</a>
+<a href="#models">8. Voice models and training</a>
+<a href="#mv">9. MV</a>
+<a href="#jobs">10. Job queue</a>
+<a href="#settings">11. Settings</a>
+<a href="#data">12. Where things are stored</a>
+<a href="#trouble">13. Troubleshooting and reporting problems</a>
+<a href="#licences">14. Licences and responsible use</a>
+</nav>
+<main>
+
+<section id="overview">
+<h2>1. Overview</h2>
+<p>SING2MV puts singing and recording, AI covers and lyric music videos in one program with one song library:</p>
+<ul>
+<li><b>Library</b> — import a song once (YouTube or a file). Its separated stems are computed once and shared by every workspace.</li>
+<li><b>Sing &amp; record</b> — sing along with pitch guidance and scoring, record whole songs or segments, then edit and save the takes.</li>
+<li><b>AI cover</b> — convert the song's vocal with an RVC voice model, mix it, keep versions, fix sections, train your own voice models.</li>
+<li><b>MV</b> — a video straight from the audio (quick MV), or a lyric video from photos and lyrics (1080p 60 fps; 720p or 30 fps if you choose) with Whisper lyric alignment and karaoke colouring. The audio can be the original, any of your recordings or any cover version.</li>
+</ul>
+<p>Everything runs on this computer. Nothing is uploaded. The heavy work (separation, voice conversion, Whisper, video rendering, training) runs one job at a time on the graphics card; lighter jobs run beside it.</p>
+<p class="note">No songs and no voice models come with the program. You import your own songs; a voice model is one you train yourself or import because you have the right to use it (chapter 8).</p>
+</section>
+
+<section id="quickstart">
+<h2>2. Getting started, step by step</h2>
+<p>The first time, follow these steps in order. Each step says what to do and what you see when it worked; go on only when you see it.</p>
+
+<h3>Step 1: Check the computer</h3>
+<ul>
+<li>Windows 10 or 11 (64-bit). macOS and Linux are not supported yet.</li>
+<li>Internet: the first installation downloads about 10 GB. Importing from YouTube needs it too.</li>
+<li>Disk: besides those 10 GB, your songs, stems, recordings and videos are kept in the same folder, so leave room.</li>
+<li>An NVIDIA graphics card is recommended. Without one everything works, but separation, covers and training are much slower.</li>
+<li>For singing: a microphone and headphones.</li>
+</ul>
+
+<h3>Step 2: Get the installer</h3>
+<ol>
+<li>Locate <code>SING2MV.zip</code>. If already installed, double-click <code>start.bat</code> in your program folder.</li>
+</ol>
+
+
+<h3>Step 3: Extract it to a folder with an English path</h3>
+<ol>
+<li>In File Explorer, right-click <code>SING2MV.zip</code> → <i>Properties</i>. If there is an <b>Unblock</b> box at the bottom, tick it and press <i>OK</i>. (No box: skip this.)</li>
+<li>Right-click it again → <i>Extract All…</i>, change the destination to <code>D:\</code> (or another drive) and press <i>Extract</i>. The ZIP already holds a <code>SING2MV</code> folder, so you get <code>D:\SING2MV</code>.</li>
+</ol>
+<p><b>It worked when:</b> <code>D:\SING2MV</code> directly contains <code>install.bat</code>, <code>start.bat</code> and <code>MANUAL.html</code> (double-click it to open this manual; nothing needs to be installed). If you see another <code>SING2MV</code> folder inside (e.g. <code>D:\SING2MV\SING2MV</code>), it was wrapped once more: move its contents up.</p>
+<p class="note">Use only English letters and digits in the folder's full path (<code>D:\SING2MV</code> is fine; a path with Chinese characters is not). With such a path the voice model index cannot be read.</p>
+
+<h3>Step 4: Install</h3>
+<ol>
+<li>In <code>D:\SING2MV</code>, double-click <code>install.bat</code>. A black window opens and starts downloading and installing.</li>
+<li>If Windows shows a blue <i>Windows protected your PC</i> box, press <i>More info</i>, then <i>Run anyway</i>.</li>
+<li>At the very start (before anything is downloaded) it asks <code>Download the Sucial model? [y/N]</code>: an optional model for male/female duets, for non-commercial use only. If you accept that, type <code>y</code> and press Enter; otherwise just press Enter (duets then use another model and still work).</li>
+<li>Wait until it finishes; the first time takes a while, depending on the connection. If it stops, double-click <code>install.bat</code> again: finished steps are skipped.</li>
+</ol>
+<p><b>It worked when:</b> the black window ends with <code>Done. Double-click start.bat to open SING2MV.</code> Press any key to close it.</p>
+
+<h3>Step 5: Start the program</h3>
+<ol>
+<li>Double-click <code>start.bat</code>. A black console window (the server) opens, then the SING2MV window.</li>
+<li>Keep the black window open while you work (it can be minimised).</li>
+</ol>
+<p><b>It worked when:</b> the SING2MV window shows <b>Home</b>; under <i>System status</i>, <b>Installation</b> says <i>Complete</i> and <b>Compute device</b> names your graphics card (or the CPU without an NVIDIA card). The interface language follows Windows (English unless Windows is in Traditional Chinese) and can be changed at the top.</p>
+
+<h3>Step 6: Import your first song</h3>
+<ol>
+<li>Press <b>Library</b> at the top.</li>
+<li>Type the song's title in the box at the top left and press <b>Add song</b>.</li>
+<li>Under <i>Import music</i> on the right (the new song is selected), paste a YouTube link and press <b>Import from YouTube</b> (or drop an audio or video file from your computer on the dashed box).</li>
+</ol>
+<p><b>It worked when:</b> it says <i>Import finished</i> and the song shows a folded <i>▸ Original</i> section (open it for the original player) and three buttons: <b>Sing this song</b>, <b>Make an MV</b>, <b>AI cover</b>.</p>
+
+<h3>Step 7: Sing once and get a score</h3>
+<ol>
+<li>Press <b>Sing this song</b>: the Sing &amp; Record page opens with the song.</li>
+<li>The first time, the page asks you to press <b>Prepare song reference</b>. Press it and wait (it separates the vocal and extracts its pitch; a few minutes the first time) until the status says ready.</li>
+<li>Put on headphones. Press <b>Enable microphone</b> and allow the microphone when the browser asks. Speak: the <i>Input level</i> should move.</li>
+<li>Press <b>Sing from the start and score</b>; the video starts from the beginning. Sing along.</li>
+<li>At the end (or whenever you want to stop) press <b>Finish and score</b>.</li>
+</ol>
+<p><b>It worked when:</b> the total score and the pitch, timing and completeness scores appear; the take waits under <i>Whole-song recordings · Pending review</i>, where you can listen to it and press <b>Save for post-production</b> if you like it.</p>
+<p class="note">A low score, or a pitch line that is always a little behind the original, usually means the input latency is off (400 ms by default; it differs per computer). Find it with <i>04 Latency calibration</i> on the sing page (sing a bit of Twinkle Twinkle Little Star), or try a few values with <i>Rescore</i> (chapter 6) without singing again.</p>
+
+<h3>Step 8: Get a voice model</h3>
+<p>An AI cover needs a voice model, and none comes with the program. Press <b>AI Cover</b> at the top and, under <b>Voice models</b> on the right, either:</p>
+<ul>
+<li><b>Train your own voice</b>: collect clean solo singing or speech, about 10 minutes or more in total, add the files under <i>Train a voice model</i> and press <b>🚀 Start training</b>. Training runs on the graphics card for a while.</li>
+<li><b>Import a model</b>: an RVC model you have the right to use (<code>.pth</code>, usually with an <code>.index</code>), with <b>Import from a folder</b> or <b>Upload a model</b>.</li>
+</ul>
+<p><b>It worked when:</b> the model's name is in the model list and can be chosen under <i>Voice model</i> on the left.</p>
+
+<h3>Step 9: Make your first cover</h3>
+<ol>
+<li>On the AI cover page, choose the song at the top.</li>
+<li>On the left, choose your <i>Voice model</i> and set <i>Pitch</i> if needed (about −12 for a female song sung by a male voice, +12 the other way round, usually 0 for the same gender).</li>
+<li>Press <b>🎤 Make cover (new version)</b>. The first time it separates the song first; the progress shows under the button.</li>
+</ol>
+<p><b>It worked when:</b> version <b>#1</b> appears under <i>Versions</i> on the right and plays.</p>
+
+<h3>Step 10: Make your first video</h3>
+<ol>
+<li>On version #1 press <b>Quick MV</b> (the Quick MV tab of the MV page opens with that audio chosen).</li>
+<li>Check the title and singer and press <b>Make quick MV</b>.</li>
+</ol>
+<p><b>It worked when:</b> the video is in the list below and plays; it can be downloaded as MP4. For a lyric video with photos, see chapter 9.</p>
+
+<h3>Step 11: Shut down</h3>
+<p>Press <b>Shut down</b> at the top right. <b>It worked when:</b> the SING2MV window says it has shut down and the black console window closes by itself within a few seconds. Next time, start at step 5.</p>
+</section>
+
+<section id="install">
+<h2>3. Installation details</h2>
+<p>The steps are in chapter 2. What the installer does:</p>
+<ul>
+<li>Nothing needs to be installed first, not even Python. <code>install.bat</code> downloads the uv Python manager (checked against its checksum), Python 3.12, the packages of each environment, ffmpeg, Applio (voice conversion) and the AI models.</li>
+<li>Everything goes inside the SING2MV folder (<code>runtime\</code>, <code>models\</code>), caches and temporary files included, not on C:. The change in free space on C: during installation is shown on the Home page.</li>
+<li>If installation stops (network drop, full disk), run <code>install.bat</code> again: finished steps are skipped. The log is in <code>logs\install.log</code>. On the Home page, <i>Installation</i> and the checks list show what is ready.</li>
+<li>An NVIDIA graphics card is used automatically when present. Without one everything still works on the CPU, only slower (training on the CPU is very slow).</li>
+<li>MV encoding tries the NVIDIA (NVENC, driver 570 or newer), AMD and Intel graphics card encoders in turn and uses the CPU only if none works; the installer writes which one works to <code>logs\install.log</code>.</li>
+<li>FFmpeg is a fixed version checked against its checksum, so every PC gets the same file.</li>
+<li>The last step compiles every environment's Python files once, so separation, covers and Whisper start faster.</li>
+</ul>
+<h3 id="updating">Updating</h3>
+<p>To update, copy the new files <b>over</b> the old folder; your songs, recordings, voice models and settings are not touched (<code>library</code>, <code>models</code>, <code>runtime</code> and <code>config</code> are not in the ZIP).</p>
+<ol>
+<li>Press <b>Shut down</b> at the top right of SING2MV and wait until the window closes.</li>
+<li>Right-click the new <code>SING2MV.zip</code> → <i>Properties</i> → tick <i>Unblock</i> → <i>OK</i> (skip if there is no such box).</li>
+<li>Extract it anywhere (e.g. Downloads); you get a <code>SING2MV</code> folder.</li>
+<li>Open this new <code>SING2MV</code>, select everything (Ctrl + A), copy, and paste it into your SING2MV folder (the one with <code>start.bat</code>); when asked, choose <i>Replace the files in the destination</i>.</li>
+<li>Double-click <code>start.bat</code> and check the program name and folder on the home page.</li>
+</ol>
+<p>Check for updates compares this copy with the latest release of nilson0606/SING2MV on GitHub.</p>
+<p>Run <code>install.bat</code> again only when <code>CHANGELOG.md</code> says so; running it when unsure does no harm, finished parts are skipped.</p>
+</section>
+
+<section id="start">
+<h2>4. Start and shut down</h2>
+<ol>
+<li>Double-click <code>start.bat</code>. A console window (the server) and a SING2MV window open (an app window of Microsoft Edge, which comes with Windows, at <code>http://127.0.0.1:9701</code>). Keep the console window open while you work.</li>
+<li>To finish, press <b>Shut down</b> at the top right. If jobs are running or a workspace is busy (recording, converting, rendering), SING2MV lists them and asks before cancelling them. The console window then closes by itself within a few seconds.</li>
+</ol>
+<p>The interface language follows Windows: Chinese on Windows in Traditional Chinese (Taiwan, Hong Kong, Macau), English on Windows in any other language, Simplified Chinese included; change it with the language menu at the top. <b>Manual ↗</b> at the top opens this page. The program only accepts connections from this computer; other computers on the network cannot reach it.</p>
+</section>
+
+<section id="library">
+<h2>5. Song library</h2>
+<p>The song list supports <b>sorting</b> (newest imported, recently updated, largest size, title) and <b>MV-status filtering</b> (all songs, no MV yet, has MV), with compact <b>Stems · Sing · Cover · MV</b> progress pills on each song. The Home page also shows a <b>Recent work · Continue</b> list (the 5 most recently updated songs) with one-click buttons to jump straight to Sing, MV, Cover, or the song in Library. Switching the shell theme (Studio / Classic / Day) now syncs live into both Sing and MV workspaces with streamlined headers; while a full MV renders, a clickable progress pill appears in the main header with a completion notification to jump straight to the result.</p>
+<ol>
+<li>Open <b>Library</b>, type a title in the box at the top left and press <b>Add song</b>.</li>
+<li>Import the music: paste a YouTube URL (or press <b>📋</b> to paste it) and press <b>Import from YouTube</b> (the video is downloaded too, up to 1080p). As soon as a link is pasted a preview card shows the thumbnail, title, length and video ID, with <b>Open the original page</b> and <b>▶ Preview</b> to watch it before importing. Or choose an audio/video file and press <b>Upload a file</b>, or drop the file on the dashed box (it uploads at once, with a progress bar; up to 2 GB and 15 minutes). The original is kept unchanged.</li>
+<li>When the import finishes, the song shows a folded <i>▸ Original</i> section (open it for the original player) and three buttons: <b>Sing this song</b>, <b>Make an MV</b>, <b>AI cover</b>.</li>
+</ol>
+<p>Under the video in <i>Original</i>, <b>Download MP3</b> saves the song’s original audio as a 192 kbps MP3 (made from the lossless source audio, so it is compressed only once; a few seconds for a 4-minute song). <i>Download</i> in the video’s ⋮ menu is the browser’s own and saves the MP4 video.</p>
+<p><b>The video could not be downloaded</b>: a YouTube import fetches the audio first, then the video. Now and then, on a shaky network, the audio arrives and the video does not (it is retried three times). The import then ends with <i>the video could not be downloaded: only the audio is here</i>, and the song shows a yellow notice above <i>Original</i> with a <b>Download the video again</b> button. It fetches only the video: the audio does not change, so stems, timed lyrics and takes are not affected. If it fails again the song stays as it was; press it again later.</p>
+<h3 id="either">Lyrics on screen (one of two): audio shift or lyric picture</h3>
+<p class="note"><b>Below <i>Original</i> there are two blocks, and only one of them can be used.</b> The yellow one above is <b>Audio shift</b> (the picture already has lyrics and they should come a little before the singing); the cyan one below is <b>Lyric picture</b> (the picture has no lyrics, they are too small or blurry, or the song is audio only).</p>
+<ul>
+<li>Each block has a tick box in front of its title; at first neither is ticked and both are folded. <b>Ticking a block opens it.</b></li>
+<li><b>Both cannot be ticked</b>: ticking one greys the other, with the reason written under it.</li>
+<li>When a block was only tried and nothing is applied (audio shift: only previewed; lyric picture: <i>Time the lines</i> not pressed yet), unticking it frees the other one.</li>
+<li><b>Once one is applied, the other stays grey.</b> The audio shift is applied with the yellow <b>Apply</b>; the lyric picture with <b>🎬 Make it and use it as this song's picture</b>. The applied block's tick box is locked and says how to undo it (shift: set it back to 0.00 and apply; lyric picture: <b>↩ Back to the original picture</b>).</li>
+<li><b>A song whose audio has been separated (stems, a take, a cover, an MV, timed lyrics) has the audio shift grey, folded and unticked.</b> So the first <b>🎙️ Time the lines</b> or <b>🎧 Transcribe the lyrics</b> in the lyric picture (both separate the vocals first) asks, while the song can still be shifted, whether to go on, because afterwards the audio shift can no longer be used. Pasted LRC lines with their own times are not asked about.</li>
+<li>An audio-only song has no picture: its audio shift is grey.</li>
+</ul>
+<p class="note"><b>What audio shift is for: the lyrics burned into the video appear a little before the singing, so they are easier to follow when singing along and recording.</b> For earlier lyrics enter + (the sound moves later); e.g. +1.00 shows the lyrics 1 s before the singing.</p>
+<p class="note"><b>Apply: once Preview shows the lyrics and the singing lined up, press the yellow Apply to really change this song's audio</b> (the original audio and video are deleted and cannot be restored). Separate and sing after applying; once the song is separated it can no longer be shifted.</p>
+<p><b>Audio shift</b> (the yellow block below <i>Original</i>; tick it to open it; it has its own copy of the picture for the preview): when picture and sound are out of step (lips or burned-in lyrics early or late), shift the sound by −2.00 to +2.00 s in 0.01 s steps; the picture stays and the length is the same. <b>The value is the total shift against the originally imported audio</b>: a song not shifted yet opens at <b>+1.00</b> (lyrics 1 s ahead), a shifted one at its current value; 0 is the original timing.</p>
+<ul>
+<li><b>Only for a newly imported song</b>: one without stems, sing &amp; record, a cover or an MV, because those follow the current timing. Once any of them exists, the field and buttons are greyed out and the reason is shown below.</li>
+<li><b>+</b>: the sound comes later; silence is added at the start and the same length is cut from the end. <b>−</b>: the sound comes earlier; the start is cut and silence is added at the end.</li>
+<li>Enter the value and press <b>▶ Preview</b>: the video plays muted with the sound offset by your value, and you can adjust while listening. Set the loudness with <b>Preview volume</b> next to it; the video stays muted while previewing, and its own volume control is switched back to muted (otherwise two copies of the sound would play) with your level taken over by Preview volume (the first press loads the audio, 1–2 s for a 4-minute song; the preview allows for the sound card’s output latency, and the applied result is exact to the sample). You can drag the video to a part with lips or lyrics first.</li>
+<li><b>Apply</b> (it lights up yellow) is offered only for a value you previewed that differs from the current one; after changing the value, preview again.</li>
+<li><b>Apply</b> asks first. After you confirm, the original audio and video are <b>deleted and cannot be restored</b>, and the sound cut off at one end is gone for good. For a song imported from a file, the original copy kept in <code>source</code> is deleted too. The new audio and video are made completely before the old ones are deleted; if it fails, the originals are kept. A 4-minute song takes a few seconds.</li>
+<li>It worked when a message like <i>Audio shifted by +0.30 s</i> appears and the box shows <i>Shifted by … s so far</i>. Until the song is separated you can change it again, e.g. from +1.20 back to 0 for the original timing; what an earlier shift cut off at one end does not come back and stays silent.</li>
+<li>If the song got stems or anything else just before you press Apply, Apply is refused, the files stay as they are, and the box is greyed out with the reason.</li>
+<li><b>Pressing <i>Prepare stems</i> with a previewed shift that is not applied</b>: the preview stops and a question reminds you that a separated song can no longer be shifted, with three choices: <b>Apply … s, then separate</b> (shifts first, then separates with the model you chose), <b>Separate without shifting</b>, or <b>Cancel</b>. With a value you typed but did not preview, it only warns; to shift, cancel, preview, then apply.</li>
+<li>The preview stops by itself when you go to another page (Sing, MV…) or untick <i>Audio shift</i>.</li>
+</ul>
+<h3 id="lyric-picture">Lyric picture (for a song without subtitles)</h3>
+<p class="note"><b>The song's picture has no lyrics, they are too small or blurry, or the song is audio only (an MP3, for example)?</b> Paste the lyrics under <i>Lyric picture</i> of that song in the Library to make a picture with subtitles and use it as the song's picture, so that Sing &amp; Record shows the words.</p>
+<ol>
+<li>Pick the song in the Library and tick the box in front of the cyan block <b>Lyric picture</b> below <i>Original</i>; it opens. An audio-only song shows a notice under its title; its <b>Go to "Lyric picture"</b> button ticks the box for you.</li>
+<li><b>① Paste the lyrics and time them</b>: paste the lyrics, one line each, and press <b>🎙️ Time the lines</b>. The first time for a song, the vocals are separated and Whisper listens once (a few minutes); after that the lines are placed at once. <b>No lyrics?</b> Press <b>🎧 Transcribe the lyrics</b> first: what Whisper hears goes into the lyrics box, one line each (Mandarin in Traditional Chinese; if the box has text, you are asked before it is replaced). Expect wrong words (words that sound alike, many more in Taiwanese songs) and line breaks that are off: correct them in the box, then press 🎙️ Time the lines. Both use the same listening, so for a song that has been timed before the text appears at once. The per-line times are folded by default; to check or change them open <b>▸ Adjust the line times by hand</b>, play each line with ▶ and correct the ones that are off with the −0.5 / +0.5 beside the start or the end (each moves only that side), 📍 or by typing a time. <b>Anchors</b>: when some lines are off, turn the right ones from <b>🔓 Free</b> to <b>🔒 Anchored</b> with the button beside the times (at least the line before and the line after the part that is off) and press 🎙️ Time the lines again: anchored lines keep their times, and the lines between two anchors are matched again, word by word, only to what was heard between them; where Whisper heard none of a line there, it listens to just that stretch of the voice once more, with those lines as a hint (each stretch only once). Without anchors the result is exactly as before. <b>🔓 Free all anchors</b> frees them all. <b>⬇ Download LRC</b> saves the timed lines as an LRC lyrics file (a backup, or for other programs); the full MV does not need it, “📚 Bring in the library timing” on the MV page takes them over directly. The subtitles show the text you pasted. These are the same lyrics as the quick MV's <i>Lyric subtitles</i>.</li>
+<li><b>② Choose the picture</b>: <b>Lyrics only</b> (a dark background with the song's title at the top left and the line in the middle) or <b>Subtitles over the original picture</b> (along the bottom; only for a song that has a picture).</li>
+<li><b>Show each line … s before it is sung</b>: 0.7 s by default (as in the full MV), 0 to 3. One line shows at a time and makes room for the next when it has been sung.</li>
+<li><b>Title colour</b> and <b>Subtitle colour</b>: click a colour box; under it opens a picker with 16 common colours (one click), a <i>hue</i> strip (drag it and the colour follows; white or grey becomes that colour), a <i>light</i> strip (darker to the left, lighter to the right) and the colour code (such as <code>#FFD400</code>). Click anywhere else to close it. The title is only on <b>Lyrics only</b>, so its box is grey when <b>Subtitles over the original picture</b> is chosen; the subtitle colour is used by both. The lines keep their dark outline. <b>↺ Default colours</b> puts back the grey-blue title and the white lines. The colours are remembered for the next song; to change them on a lyric picture already made, make it again.</li>
+<li><b>Subtitle size</b>: choose <b>Small</b>, <b>Medium (default)</b>, <b>Large</b>, or <b>Extra large</b>. The default size for <b>Subtitles over the original picture</b> has been enlarged (from 54 px to 82 px at 1080p), and long lines wrap automatically to stay inside the frame. Your choice is remembered; press <b>🎬 Make it again and use it as this song's picture</b> to apply a new size to an existing lyric picture.</li>
+<li>Press <b>🎬 Make it and use it as this song's picture</b>. When it is done, <i>Picture in use</i> says <i>lyric picture</i> and Sing &amp; Record shows the words (if the song is already open there, pick it again).</li>
+</ol>
+<ul>
+<li><b>The audio does not change</b>, only the picture: stems, key versions, covers, takes and scores stay as they are.</li>
+<li><b>The original picture is kept</b>: <b>↩ Back to the original picture</b> puts it back (for an audio-only song: <i>Stop using the lyric picture</i>). The lyric picture is kept too; <b>Use the last lyric picture again</b> switches back without making it again.</li>
+<li>After changing the lyrics or the times, press <b>🎬 Make it again and use it as this song's picture</b>; the new one replaces the last lyric picture.</li>
+<li>While the lyric picture is in use the audio cannot be shifted: its lines follow the audio, so there is nothing to shift.</li>
+<li>How long it takes: the lyrics-only picture is a still (10 frames a second); a 4½-minute song took about 40 s on a 2-core test machine without a graphics card. Subtitles over the original picture encode the whole video once more, about 1 min 45 s on the same machine. A graphics card is used for encoding when there is one.</li>
+<li>When the original picture is smaller than 1920×1080 (an old 320×240 video, say), it is enlarged to 1080 first and the lines are drawn at that size, so they are sharp; the picture itself does not get any sharper. The file gets bigger: a 4½-minute 320×240 song went from about 12 MB to about 54 MB.</li>
+</ul>
+<h3>Stems and key</h3>
+<p>Under <i>Stems and key</i> you can prepare and listen to the separated tracks: choose the separator (Demucs, BS-RoFormer, Mel-RoFormer Kim), optionally a second pass on the instrumental and a lead/backing split, and a key. Separation is cached per song: any workspace that needs the same stems reuses them.</p>
+<p><b>Saved stems</b> (below the Prepare button) lists every separation and key copy this song keeps, as a tree: a lead/backing split sits under the separation it was made from. Each row shows its tracks, size, date and which cover versions or sing &amp; record references use it. <b>Delete</b> removes that copy and everything made from it. Nothing breaks: whatever uses it separates again the next time it needs it (that takes a few minutes). Deleting waits while a job for the song is running.</p>
+<p><b>Replacing the source</b>: a song that already has its original shows a folded <i>▸ Import again (replace source)</i> at the top; open it to replace the original with a new link or file. The old original is removed only once the new one is fully in place; if that fails or the program is stopped in between, the old one is put back. After a new source, older sing references are marked <i>Source replaced: made again when loaded</i> and are made again when loaded.</p>
+<p>Click a section title (Original, Stems and key, Saved stems, Storage) to fold or unfold it; the page remembers which ones you keep open. A folded section still shows a one-line summary. In Saved stems, <b>▸ N below</b> shows or hides the copies made from that row.</p>
+<h3>Storage</h3>
+<p>The library list shows each song's size, and under it the library total and the free space on the drive. A song's <i>Storage</i> section splits its size into original, stems &amp; key copies, finished AI covers, cover cache, sing &amp; record, MV projects and other, with where to clean up each one:</p>
+<ul>
+<li>Stems &amp; key copies: delete them one by one in <i>Saved stems</i>.</li>
+<li>AI covers and their cache: delete versions on the AI cover page; the cache that only those versions used is cleaned up with them. <b>🧹 Clean up this song's unused files</b> (above the versions) lists left-over converted vocals, section pieces and key previews with their sizes and deletes them after you confirm.</li>
+<li>Sing &amp; record: delete takes and prepared references on the Sing &amp; record page.</li>
+<li>MV: delete projects on the MV page.</li>
+</ul>
+<p><b>Rename</b> changes the title. <b>Delete</b> removes the song and everything made from it (stems, recordings, covers, MVs) after a confirmation.</p>
+<h3>Finished folder</h3>
+<p>The song folders in the library are named by id, which is hard to find your way around in Explorer. SING2MV keeps a <code>Finished</code> folder in the library (the same English name in every UI language): one folder per song, named by its title, with shortcuts you can double-click. Nothing is copied, so it takes no extra space.</p>
+<ul>
+<li>Cover versions: <code>Cover #1 MyVoice -12 · Key -2</code></li>
+<li>Saved sing &amp; record versions: <code>Sing 10-31 09.05</code></li>
+<li>Quick MVs: <code>Quick MV Studio 1080p · Cover #1 · 10-31 09.20</code></li>
+<li>Full MVs (once rendered): <code>MV project title</code></li>
+</ul>
+<p>A pitch or Key of 0 is left out of a cover name, e.g. <code>Cover #2 MyVoice</code>. Times use a dot (09.05) because Windows file names cannot hold ":". When two songs have the same title, their folders get the import date, e.g. <code>Song (imported 10-29)</code>, and the time as well when they were imported on the same day. Names that still clash within a song get (2), (3).</p>
+<p>Renaming a song renames its folder. Deleting a version, an MV or the song deletes its shortcuts. Only the shortcuts SING2MV made are ever deleted; files you put in the folders are left alone (a folder that still holds your files stays). A shortcut you delete by hand comes back at the next change; delete finished work you no longer want in SING2MV.</p>
+<p><b>📂 Finished folder</b> on the library page opens the whole folder; <b>📂 Finished</b> in a song's details opens that song's folder (Windows).</p>
+</section>
+
+<section id="sing">
+<h2>6. Sing &amp; record</h2>
+<p>The Sing &amp; Record page is organized into three workspace tabs: <b>🎤 Sing &amp; Record</b> (song loading, playback, live pitch, whole/segment recording), <b>🎚️ Vocal Post &amp; A/B</b> (shows a <i>New</i> badge when a take is saved), and <b>🎙️ Mic &amp; Latency Setup</b> (microphone, local tool, and latency calibration). Workflow guide links and opening a song from the library switch to the right tab automatically; local-tool warnings remain visible across all tabs.</p>
+<p>Songs come from the library: choose one under <b>Song (SING2MV library)</b> at the top of the Sing &amp; Record page and press <b>Load song</b> (or press <b>Sing this song</b> in the library). Keys that already have a singing reference are listed separately (e.g. “Song · Down 4 semitones”); those load right away, otherwise the page selects the key and asks you to press <b>Prepare song reference</b>. <b>Help ↗</b> at the top of the page explains every control in detail.</p>
+<h3>Prepare the song</h3>
+<ul>
+<li><b>Key</b>: below the player, the original key or −12 to +12 semitones (tempo unchanged). With a song loaded, press <b>Create / Load this key</b> after choosing.<br><b>Keep the singer's timbre in the vocals</b>, under the key (on by default; it only matters for a key version): with it on, the original vocals keep the singer's own timbre (formants) when the key changes, so it sounds more like the singer singing in that key, but it may add some artefacts; the accompaniment is shifted as usual. On and off are two separate key versions, each saved, so you can switch between them to compare; a key version you load shows its own setting. Versions made with the old method on 2026-11-07 are listed as <i>singer's timbre kept (old method)</i>: they still load and their recordings can still be post-processed, but they cannot be made again; make a new version for the new method's sound.</li>
+<li>Press <b>Prepare song reference</b> and wait until the status says ready. The default is the full song (up to 15 minutes), Demucs separation and RMVPE pitch. <i>Separation and pitch settings</i> can change the analysis range (try only the first 15, 30 or 60 seconds, separated on their own without touching the whole-song stems), the separator and a lead/backing split.</li>
+<li>Untick <b>Keep separated stems</b> to keep only the pitch reference: the stems this preparation made are removed afterwards (previews and backing-only playback then need them rebuilt).</li>
+</ul>
+<h3>Input and latency</h3>
+<ul>
+<li><b>Input mode</b>: <b>Browser capture</b> by default. If enabling the microphone makes the backing audio quieter, choose <b>Native capture</b> (Python on this computer records the microphone; the first time Windows asks to allow Python to use it).</li>
+<li>Press <b>Enable microphone</b> and check that the <i>Input level</i> moves. Wear headphones so the original vocal does not leak from the speakers into the microphone.</li>
+<li><b>Latency calibration</b> (the <i>04 Latency calibration</i> panel, optional): the input latency is 400 ms by default, meaning your voice arrives 400 ms after the song; it differs per computer and microphone. Press <b>Start calibration</b> (it opens the microphone if needed) and, after the 5-4-3-2-1 countdown, sing Twinkle Twinkle Little Star with the cue (about 30 seconds; note names, “la” or the words; the first line is a warm-up and is not scored). Only the <b>rhythm</b> score counts: the latency is found by itself (100–500 ms, the middle of the stretch with the top score); you can still change the delay and press <b>Score again</b> to compare, then <b>Apply and finish</b>; scoring and recording use that number from then on. The reference sits where a real singer starts a note (about 40 ms after the beat), so the latency found matches the one that scores best with real songs. This panel and its tab at the top are green. The step guide at the top asks you once to calibrate or skip.</li>
+</ul>
+<h3>Sing the whole song and get a score</h3>
+<ol>
+<li>Scoring settings: <b>Octave matching</b> (octave differences are allowed by default, for voices in another range than the original), <b>Scoring range</b> (the performed range only by default) and <b>Scoring difficulty</b> (standard, strict or relaxed).</li>
+<li>Choose what you hear, <b>Original vocals + backing</b> (default) or <b>Backing / harmonies only</b>. A version with separate lead and harmony vocals shows the default as <b>Original vocals + harmonies + backing</b> and adds <b>Original vocals + backing (no harmonies)</b> (only the lead and the accompaniment). The two non-default choices mute the video and play the separated stems. Then choose what is recorded: <b>Singer</b>, <b>Singer + backing / harmonies</b> (default) or <b>Do not save recordings</b>.</li>
+<li><b>Headphone mono</b> (off by default, stereo): the guide plays the same sound in both ears, for singing with one earcup off so your own voice does not sound muffled; it also applies to segment recording. Keep the free earcup away from the microphone so the backing is not recorded. The choice is remembered.</li>
+<li><b>Headphone sound: Left ear / Right ear</b> (both on by default): untick one to mute that ear. Singing with one earcup off, mute the free side and nothing leaks into the microphone; it also lets you compare singing with the left or the right ear. Both ears are on again each time the page opens. With <i>Headphone mono</i> on, the ear you wear hears both channels. <i>Sent</i> next to them shows what the page actually sends to each ear.<br>While Windows <i>Mono audio</i> (Settings → Accessibility → Audio) is on, Windows mixes left and right after every program, so the ear switches and Headphone mono have no effect; a yellow note under the switches says so. To use them, press Win+A → Accessibility → turn off Mono audio, and turn it back on after singing. When you press <b>Shut down</b>, SING2MV reminds you if it differs from when SING2MV started.</li>
+<li>Press <b>Sing from the start and score</b>. Press <b>Finish and score</b> at the end (it also finishes when the video ends).</li>
+<li>The total score is pitch 60%, timing 25% and completeness 15%. The take waits under <b>Whole-song recordings · Pending review</b>: listen, download or delete it, and press <b>Save for post-production</b> if you like it.</li>
+</ol>
+<h3>Rescore without singing again</h3>
+<p>Next to <b>Finish and score</b> are <b>Take to rescore</b>, <b>Rescore</b> and <b>Scoring delay</b>:</p>
+<ul>
+<li>The take can be the one just sung, a saved recording of this song and key (whole-song takes and segment mixes), or an AI cover version of this song and key.</li>
+<li>Change the scoring delay and press <b>Rescore</b> to see the same performance scored at another delay, to find the delay that suits your computer. Every rescore is added to the score history.</li>
+<li>Rescoring only scores again and changes no delay: the next takes always use the <i>Input latency</i> (the value the latency check saved); the status line shows the current calibrated latency.</li>
+<li>A saved recording is analysed with RMVPE for a few seconds the first time; the result is kept with the recording. For an AI cover version the delay starts at 0 and the version's own pitch shift (for example −12) is taken out, so the score says how well the conversion kept the melody.</li>
+<li>Octave matching is saved with each recording; for older segment mixes saved without it, the current <i>Octave matching</i> setting is used.</li>
+</ul>
+<h3>Score the original vocal</h3>
+<p><b>🧪 Score the original vocal</b> uses the separated original vocal instead of the microphone and runs exactly the same scoring and recording as your own take. It shows what the song's reference and scoring give the original singer, so a low score can be traced to the reference or to the singing. The original vocal skips the “hear it from the speakers, then sing” delay a singer has, so it comes in the input latency later, and it is scored the same way as your singing. The take is labelled “original vocal test” and does not change your input latency.</p>
+<h3>Segment recording</h3>
+<ol>
+<li>Press the bright <b>Enable recording mode</b> button. While the song plays, press <b>Split here</b> where you want a boundary (splits can be undone, merged and fine-tuned).</li>
+<li>Choose a segment and press <b>Record this segment</b>: the guide starts a little before the segment and the take is saved automatically after the tail (or press <b>Stop / Save segment</b>). Record each segment as often as you like. To skip singing a segment and keep the original full song audio (backing, original vocals and harmonies) instead, press <b>Use segment X original audio</b> below the record row; it and <b>Record segment X</b> overwrite each other's segment choice (previous takes are kept).</li>
+<li>Once a segment is saved, the microphone is closed; <b>Record this segment</b> opens it again. While a take is being saved (“Saving this part's take…”) the next one cannot start.</li>
+<li>Choose one take per segment and press <b>Assemble full mix</b>. <b>Mix content</b> is <b>Vocals + backing / harmonies</b> (default) or <b>Vocals only</b>; a lead / harmony version also offers <b>Vocals + backing (no harmonies)</b>, which leaves the harmonies out of the result. Tick <b>Allow silence in unrecorded regions</b> for parts not recorded yet, or use <b>Add original vocal region</b> to let the original singer take some parts.</li>
+<li>When you like it, press <b>Save for post-production</b> or download the WAV. A segment mix can be rescored too.</li>
+</ol>
+<h3>Recording post-production</h3>
+<p>Includes one-click <b>✨ Studio mastering presets</b> (Clear Pop, Studio Clear & Tight, Studio Bright (Gemini), Studio Warm & Rich (Gemini), Modern Tight Pop (Gemini), Silky Smooth Highs (Gemini), Warm Ballad Hall, Wide Chorus, Acoustic Folk, Smooth R&amp;B, Rock Power, Jazz Lounge, K-Pop Shine, Late-Night Love Song, Classic Oldies, Live Concert, Hymn Choir, Dream Pop, Intimate Clean, Original Dry: twenty in all), a collapsible <b>🩺 Auto-Rescue Fixes</b> panel (checkboxes for adaptive high-note de-harshing, loud-peak taming, soft-ending lift, boxy-mud cleanup, sub-135 Hz plosive removal, 2.5–12 kHz unvoiced HF air-blast control, adaptive phlegm &amp; throat-rattle cleanup [suppresses glottal 0.5× subharmonic rattle and 1.1–5.6 kHz inter-harmonic mucus rasp only on affected voiced vowels while sparing clean notes, vibrato, and consonants], and zero-lag note-centered natural auto pitch-drift correction [±18-cent deadzone, keeps octave &amp; vibrato, yields to manual pitch/Auto-Tune] that leave clean phrases intact) alongside full controls: levels, vocal timing correction, 24 dB/oct HPF, robust noise-floor spectral denoising, split-band de-esser, breath reduction, phase-aligned pitch correction, Clarity de-mud & high-band exciter, Tube Warmth & de-harsh, Silky De-Harsh velvet highs, NY Parallel Punch & stereo micro-space, parallel tube Air exciter, stereo vocal Doubler, EQ, 4-tier compression, post-fader 250 Hz Abbey Road high-passed reverb/delay (no auto-balance pumping), vocal-pocket backing Ducking, about -14 dBFS average-level normalization with soft peak clipper (-0.5 dBFS ceiling), trim and vocal fade-out/fade-in ranges. Fast clip-window A/B audition defaults to approximate loudness matching for fair tonal comparison (uncheck to hear level differences from compression), includes an interactive inline A/B differences table with two-way sync, anti-jump pinning, and automatic insertion of new differences, and shows a reminder when pending edits have not been rendered yet; collapsible <b>🎛️ Creative Vocal Special FX</b> (off by default as the final dry-vocal stage, single-select with 0–100% mix, A/B independent, and per-region overrideable across 20 effects in 4 categories: Pitch &amp; Synth [Auto-Tune, Robot, Demon -1 Oct, Chipmunk +1 Oct, Deep Baritone, +5th Harmony Duet], Vintage &amp; Devices [Telephone, Megaphone, Vinyl, AM Radio, Cassette, Intercom], Grit, Digital &amp; Rhythm [8-Bit Bitcrusher, Overdrive, Tremolo Gate, Whisper], and Space &amp; Ethereal [Space Flanger, Angelic +1 Oct Shimmer, Underwater, 8D Auto-Pan]); older saved settings, smoothing, and all legacy space presets load cleanly (though re-rendering older takes uses the upgraded DSP). <b>Rescore recording</b> scores a saved recording again with another delay or difficulty. A finished recording can be turned into an MV with <b>Create music video</b>.</p>
+<h3>Other</h3>
+<p><b>Unscored region masks</b> (in <i>Separation and pitch settings</i>) keep misdetected passages, such as an instrument taken for a voice, out of the score.</p>
+<p>Deleting a prepared song in the list also deletes the stems only it used and tells you how much was freed.</p>
+</section>
+
+<section id="cover">
+<h2>7. AI cover</h2>
+<p>Open <b>AI cover</b> (or press <b>AI cover</b> on a song in the library) and pick the song at the top. The left side is the form; the right side holds the versions, voice models and training.</p>
+<h3>Make a cover</h3>
+<ol>
+<li><b>Voice model</b>: choose a model (and, if it has them, one of its kept training epochs). The last model you used is selected for new songs. If the list is empty, import or train a model first (chapter 8).</li>
+<li><b>Pitch</b>: semitones for the voice (about −12 for female→male, +12 for male→female). The buttons <i>0</i>, <i>−12</i> and <i>+12</i> set it in one click.</li>
+<li><b>Key (whole song)</b>: −8 to +8. The accompaniment and original backing vocals are shifted with Rubber Band (tempo unchanged) and the voice conversion gets the same shift (converted backing vocals get it in their conversion as well). <i>▶ Preview this key</i> plays the original in that key; the original button continues from the same second, so you can switch back and forth. <i>Reset</i> returns to the original key. If Rubber Band is missing the page says so and the key cannot be changed.</li>
+<li>Optional <b>Conversion fine-tuning</b>: consonant/breath protect (0.33), index rate (0.75), volume envelope (0 = follow the original singer's loudness), pitch detection (rmvpe), auto-tune, noise clean-up.</li>
+<li>Optional <b>Separation and backing vocals</b>: separator; vocals = convert the lead and keep the original backing vocals (default), convert all vocals, or split twice for songs with three or more voices; the lead split model (aufr33 / viperx, or becruily if you have downloaded it: the page shows where to put the 1.7 GB file and its download link); accompaniment single or second pass. The section says which separators are ready. When the lead is split off, <b>Mix the backing vocals into the cover</b> in the mix block decides whether they go back into the cover; changing it only needs a quick remix. Below it, <b>Convert the backing vocals to my voice too</b> (off by default): in many songs the lead singer sang the backing vocals; with it on they are converted with the same model and pitch (about as long again as the lead conversion; quick remix reuses it). Backing vocals with several voices on different notes at once may sound rough; listen and compare. The version name gets “Backing VC”.</li>
+<li><b>Mix</b>: converted vocal volume (95%) and accompaniment (85%), with presets <i>Vocal forward</i>, <i>Standard balance</i> and <i>Backing forward</i>. Each fine-tuning group has <b>Restore defaults</b>.</li>
+<li>Check the <b>This run uses</b> line above the button (model, pitch + key, accompaniment key, duet sides). Tick <i>Separate again this time</i> to ignore the cached stems once.</li>
+<li>Press <b>🎤 Make cover (new version)</b>. The progress appears under the button and in the job queue; <b>Log</b> opens the running log and <b>Cancel</b> stops it. The finished box keeps its own <b>Log</b> button, so you can look back at how long each step took. When the window is in the background the tab title tells you when it is finished.</li>
+</ol>
+<p>Separation and conversions are cached. Running again with the same settings reuses them; changing only the mix is fast. Each song keeps its own settings; a song covered for the first time starts from the defaults, only the voice model of the last cover is kept.</p>
+<h3>Versions</h3>
+<p>Every run creates a version (#1, #2, …) with its own MP3. On a version:</p>
+<table>
+<tr><td><b>Load settings</b></td><td>puts that version's settings back into the form.</td></tr>
+<tr><td><b>🎛️ Quick remix</b></td><td>applies the form's mix, vocal sections, volume sections, backing-vocal choice and duet volumes to this version and replaces its audio. Model, pitch, key and separation stay as they were.</td></tr>
+<tr><td><b>Remix as new version</b></td><td>the same, but keeps the old version and adds a new one.</td></tr>
+<tr><td><b>Quick MV</b></td><td>a video straight from this version (title and moving spectrum): opens the Quick MV tab of the MV page.</td></tr>
+<tr><td><b>🎬 Make MV</b></td><td>opens the full MV workspace with this version as the audio.</td></tr>
+<tr><td><b>Download</b> / <b>Stems</b></td><td>download the MP3; listen to the original, separated tracks and the converted vocal used by this version.</td></tr>
+<tr><td><b>Rename</b> / <b>Delete</b></td><td>deleting also deletes the version's audio; cached files no other version uses are cleaned up. If an MV project uses the version as its music, the confirmation names it (exported MV videos are kept).</td></tr>
+<tr><td><b>📂</b></td><td>shows the MP3 in Windows Explorer.</td></tr>
+<tr><td><b>🎬 Watch quick MV / full MV</b></td><td>appears when an MV was made from this version; plays it right there.</td></tr>
+</table>
+<p>Tick versions to delete several at once (<i>Select all</i>, <i>Delete selected</i>). Each version shows its file format and size. While a version plays, the bars above the list show its spectrum. <b>📚 Every song's cover versions</b> lists the versions of all songs with a search box; <b>Open this song</b> switches to it.</p>
+<p>Every version also appears as MV audio of the song.</p>
+<h3>Vocal sections</h3>
+<p>Play a version or the original and use <b>⏱</b> to take the player time for <i>From</i> / <i>to</i> (times can be typed as <code>1:23.4</code> or <code>83.4</code>). Each listed section has <b>▶</b> to listen from just before it, and can be edited or deleted; the fold title shows how many sections there are. For each section choose:</p>
+<ul>
+<li><b>Original singer</b> — this part uses the original vocal (level-matched), for example where someone else sings.</li>
+<li><b>Mute</b> — no vocal in this part.</li>
+<li><b>Re-convert</b> — this part is converted again with another model, pitch or settings, including auto-tune and noise clean-up (1 s of context on each side). Optionally the section is separated again with its own separator, lead split and lead split model; its accompaniment is then replaced as well.</li>
+<li><b>External clip</b> — upload your own recording or another version. It replaces the converted vocal only, or the whole mix if the clip contains accompaniment. The clip's 0 s is placed at <i>From</i> + offset; without an end time the section lasts as long as the clip. A vocal clip can also be converted with a voice model.</li>
+</ul>
+<h3>Volume sections</h3>
+<p>Change the volume of the converted vocal, the accompaniment or the backing vocals between two times (0–200%, 80 ms crossfades). <b>▶</b> listens to a section, <b>✏️</b> brings it back into the fields to change it.</p>
+<h3>Male / female duet</h3>
+<p>Turn on <i>Use male / female duet</i>: the vocals are split into a male and a female line (aufr33 model, or Sucial if installed). Each side has its own model, pitch, volume and fine-tuning, or keeps the original singer. Changing only the two volumes later is a quick remix. The fold title shows what each side uses; the page warns when both sides keep the original singer.</p>
+</section>
+
+<section id="models">
+<h2>8. Voice models and training</h2>
+<p>No voice model comes with the program. Import an RVC model you have the right to use, or train one with your own voice.</p>
+<h3>Import models</h3>
+<ol>
+<li>In <b>AI cover</b> → <i>Voice models</i> → <i>Import from a folder</i>, type a folder of model folders, for example <code>D:\voice-models</code>, and press <b>Import (copy)</b>. Every model folder with a <code>.pth</code> is copied with its <code>.index</code>, notes and kept epochs. The source is not changed.</li>
+<li>A single model folder or a single <code>.pth</code> file works too, and <i>Upload a model</i> accepts a <code>.pth</code> and an optional <code>.index</code>.</li>
+</ol>
+<p>Model names use English letters, digits and <code>_ . -</code>. A folder whose name has other characters is skipped; import it on its own and type a name.</p>
+<p>The <b>convergence</b> panel shows a model's training: mel loss per epoch with a 5-epoch average, grid values and the value under the mouse, and a verdict (still improving / levelled off / rising again, compare an earlier version). The list below it has the kept epoch versions with their size: <b>Use this version</b> selects it in the model list, 🗑 deletes it (the final version stays). While a model trains, the curve updates live.</p>
+<h3>Train a voice model</h3>
+<p><b>Needs an NVIDIA graphics card</b>: AMD, Intel and other graphics cards are not used for AI work, so training runs on the CPU and may be too slow to finish.</p>
+<ol>
+<li>Type a model name (default <code>My_Voice_Ver1</code>), add recordings (upload files, or type folders/files on this computer, one per line), or press <b>⚡ Use this song's separated vocals</b>. Clean solo singing or speech, about 10 minutes or more in total, works best. Use only your own voice, or a voice whose owner agreed.</li>
+<li>Defaults: 100 epochs (buttons 30 / 100 / 200), batch 8, a version saved every 10 epochs, 40 kHz.</li>
+<li><b>Feature model</b>: contentvec by default (general). The other choice is chinese-hubert-base, a feature model trained on Chinese speech (downloaded the first time it is used, about 361 MB). The model remembers which one it was trained with and conversion follows it, so a different feature model needs a new training. Models that do not use contentvec are labelled in the list and menus, e.g. <i>Chinese features</i>.</li>
+<li>Press <b>🚀 Start training</b>. The six steps run automatically: import, slicing, feature extraction (RMVPE + the chosen feature model), training, index, installing. The dashboard shows the step, a status light and cards for epoch, step, best loss and progress; <b>Log</b> shows the training output.</li>
+<li>When it finishes, the model is in the list with its epoch versions (one every <i>Save every</i> epochs, up to the last four kept; the last epoch is the final version) and loss curve. The training scratch folder is deleted.</li>
+</ol>
+<p><b>⏹ Stop training</b> stops it; the model is not installed. <b>🧹 Clean training leftovers</b> removes scratch files of stopped trainings and shows the free space left on each drive. Training uses the graphics card, so other GPU jobs wait until it ends. A newly trained or imported model is selected in the form.</p>
+</section>
+
+<section id="mv">
+<h2>9. MV</h2>
+<p>The MV page has two tabs.</p>
+<h3>Quick MV</h3>
+<p>A video made straight from the audio, no lyrics, no photos. Two looks:</p>
+<ul>
+<li><b>Card</b> — dark card, “COVER SESSION”, the title, “Cover｜singer” and frequency bars that move with the music (30 fps).</li>
+<li><b>Studio</b> (default) — gradient background, title, subtitle, credits line, a badge at the top right, a record in the middle and spectrum bars along the bottom (60 fps). Subtitle, badge and credits are filled in from the chosen audio (voice model, pitch, key) and can be changed; leave subtitle or credits empty to leave that line out.</li>
+</ul>
+<p>Both come in 1080p or 720p (faster, smaller file). The page remembers the look and size.</p>
+<p>The look is remembered per song; a song you have not picked a look for (a newly imported one included) starts with <i>Studio</i>.</p>
+<p><b>Lyric subtitles</b> (studio look, optional): paste the lyrics, one line each, or an LRC with <code>[mm:ss.xx]</code> times, and press <b>🎙️ Time the lines</b>. LRC times are used as they are; plain lines are matched to the singing by Whisper, which listens to the song's separated vocals once (a cover version or a take keeps the song's timing, so its times start from the original's). Your lines are compared with the recognized words one character at a time (one word at a time for other languages), and each line starts with its own first word. When singing is heard that no line accounts for (typically a repeated verse or chorus pasted only once), the times of those stretches are listed below; add the lines and press the button again. <b>Spread evenly</b> places the lines without Whisper. The per-line times are folded by default; open <b>▸ Adjust the line times by hand</b> to tune each line: <b>▶</b> plays it, the −0.5 / +0.5 beside the start and beside the end move only that time (the other side stays), 📍 moves the line to start at the player time (same length), the times and text can be typed, 🗑 deletes it and <b>➕ Add a line at the player time</b> adds one. The lines are saved per audio and burnt into the video as white text with an outline above the spectrum.</p>
+<ol>
+<li>Press <b>Quick MV</b> on a cover version or on a sing &amp; record take, or open the <b>Quick MV</b> tab and choose the song and the audio (original, a cover version or a take).</li>
+<li>Check the <b>title</b> and the <b>singer</b> (filled in from Settings → Cover singer name) and press <b>Make quick MV</b>. A 4-minute song takes about a minute with an NVIDIA graphics card.</li>
+<li>The list below plays, downloads (MP4), shows in Explorer (📂) or deletes the song's quick MVs. <i>All songs</i> lists every song's quick MVs with a search box, select all, delete selected and delete all. They are stored with the song and counted under MV in its storage overview.</li>
+</ol>
+<h3>Full MV</h3>
+<p>A lyric video made from photos and lyrics. A project belongs to a song; open it from the library (<b>Make an MV</b>), from a recording or from a cover version.</p>
+<ol>
+<li><b>Create a project</b>: choose the song, a project name, the title and credits. The <b>project code</b> is filled in from the song name's pinyin (彩虹 → caihong; a character with several readings may be off, so edit it if needed). <b>Photo slots</b> default to 0: no empty slots at first, and after the lyrics are aligned every line gets one; enter a number to start with that many. The cover singer and studio names on the title cards come from <b>Settings</b>. The project bar shows the 5 most recent quick chips with board (<i>Director/Simple</i>) and rendered badges; click <b>📂 All Projects</b> to search, filter by board or rendered status, and sort, or click <b>🗂️ Manage</b> to enter batch-delete mode.</li>
+<li><b>Audio</b>: the song's original, a sing &amp; record take, a cover version, or an uploaded file (any format; one the browser cannot play is converted to FLAC). The takes saved in the sing page's Recording post-production are in the menu too, as “Post-production: date time · …” (takes with the same title are told apart by the time); once one is chosen, the song keeps a copy of it for the MV (one copy per take, the same one the sing page's Full MV makes), so deleting the take on the sing page later does not change the MV's sound. If the chosen audio was deleted later (for example its cover version), the page says so.</li>
+<li><b>Photos</b>: upload one photo per scene (batch upload fills the empty slots in order), up to 99. To change the order, drag a photo onto another card: it moves there and the photos in between shift by one (◀ / ▶ swap with the neighbour). <b>＋ Insert photos</b> on a card asks for photos (choose several at once, or drag them onto the button) and adds one card per photo in front of that card; <b>＋ Blank</b> adds one empty card. The lyrics and timing stay with their positions. <b>Photos come in through this page only</b> (upload, insert, project import); which slot and which order is your decision. Image files that another program, or you in File Explorer, put straight into the project folder are not used: not shown, not rendered, not counted. They are moved to the project's <code>not_imported</code> folder and kept (never deleted), and the page says how many there are; to use them, import them on the page. <b>A project without any photo</b> becomes a plain lyric video: every line on the same dark background and no transitions (each line simply follows the last), so the render takes little more than the encoding; with even one photo it is made the usual way (cards without a photo show a “Scene 05” hint).</li>
+<li><b>Lyrics</b>: paste the lyrics (or press <b>📋 Paste clipboard</b>) with <code>[Scene 01]</code> markers and press the Whisper alignment button. Whisper listens to the separated vocals (from the song's stem cache) and times every line: your lines are compared with the recognized words one character at a time (one word at a time for other languages), and each line starts with its own first word. A few misheard words do not matter; a line that was not heard at all is placed between its neighbours. When singing is heard that no line accounts for (typically a repeated verse or chorus pasted only once), a notice lists the times of those stretches; add the lines and align again. You can adjust lines, interludes and karaoke timing afterwards.<br>When the song is already timed in the library (“Adjust the subtitle times” of the lyric picture or quick MV), press <b>📚 Bring in the library timing</b>: all the times come over (with the usual early start), and lines anchored in the library are anchored here too. Anchors already on the MV page are freed first; photos and the interludes you added stay, and with the same number of lines each line keeps its photo. When the MV uses a cover or a take, that version's timing is used if it has one, otherwise the original's. Pasting LRC (<code>[mm:ss] line</code>) and pressing <b>⏱️ Parse [mm:ss] timecodes</b> works too; <b>🔒 Anchor all LRC times</b> beside it (on by default) anchors every parsed line, so aligning with Whisper again follows the LRC times exactly and Whisper only colours the subtitles word by word. To fine-tune a line, unlock its card with 🔒 first.</li>
+<li><b>Preview</b> single frames, then <b>render</b> (<b>🎬 Start 1080p 60fps NVENC fast render</b>): a 1080p 60 fps MP4 with karaoke colouring. While editing the gallery or timeline, click <b>📌 Pin preview</b> to float a mini-preview at bottom-right; the project bar shows a live save-status indicator (click to retry if saving fails), 40-step <b>Undo/Redo</b>, and keyboard shortcuts (<code>Space</code> play/pause, <code>←/→</code> seek 3s, <code>Shift+←/→</code> 1s, <code>Ctrl+Z/Y</code> undo/redo, <code>Ctrl+S</code> save, <code>Esc</code> close dialog). If the active board has no photos while the other board has photos, or differs from the existing rendered MP4, a confirmation dialog lets you switch back before overwriting. The two menus left of the button change it to 720p (smaller file, faster encoding; the picture is still made at 1080p, then scaled down) or 30 fps (smaller file, half as many transition and camera-motion frames to work out); each project keeps its own choice, 1080p 60 fps by default. Rendering is a GPU job; the previous MV is kept until the new one is finished. Verification frames are checked automatically. <b>Incremental segment cache</b>: when re-rendering a project after swapping only a few photos or editing a couple of lines, unchanged video segments are automatically reused without re-encoding (progress and completion notices report how many cached segments were reused), then losslessly joined with zero quality loss.</li>
+</ol>
+<p><b>🎵 Live subtitle check</b>: without making a video, it plays the audio and shows the scene picture and subtitle of each moment as the finished MV will (fading in 0.4 s before a change), so you can check the subtitle times first. In the timeline, <b>🔍 Find interludes</b> uses the time Whisper heard for each word to list the places where the singing stops for 8 s or more (the seconds can be changed); tick the ones you want and press <b>✔ Apply selected interludes</b> to make them interlude cards; <b>＋ Add interlude</b> adds an 8-second interlude at the playing position (its times can be changed). Interludes you added are kept when the lyrics are aligned again.</p>
+<p><b>⏱️ Subtitle timeline fine-tuner</b> (at the bottom of the page, folded at first) works like the song library's manual timing:
+<b>▶</b> on each row plays only that line and stops at its end; <b>🎧</b> plays from 0.5 s before and previews the picture.
+The start and the end each have <b>−0.5 / +0.5</b>, and <b>📍</b> sets the playing position; you can also type <code>02:29.50</code> or <code>149.5</code> (a typo is refused instead of becoming 0 s).
+Photos leave no gaps, so moving a line's start or end moves the joint with the neighbouring line too; locked (🔒) rows cannot be changed.
+A small player above the table (the same audio as the master player at the top) plays and seeks without scrolling up.</p>
+<p><b>Cinema focus</b>　Enable GPU Cinema Mode and Rack Focus. Props and Scenery allows focus to move between textured layers or from a detail to a face. Short shots and uncertain targets stay steady. Turn it off to keep just face focus and director cues. Live preview shows camera motion. Check depth effects and the focus report after export.</p>
+<p>Mood-Driven Motion can turn a push into a pullback at a phrase boundary. One photo runs continuously across lines. For automatic focus, omit focal coordinates and <code>rack</code> from the director script. Use <code>rack: false</code> to hold. The renderer checks authored cues without rewriting them. If separation is weak, pick features at different depths.</p>
+<p><b>Lyric display</b> sits below Spectrum color. Choose Fixed color to keep the same colors throughout a line. Follow vocals uses detected syllable times. Even spacing distributes the highlights between the first and last notes. Without timing data, the app uses the line duration. Both highlight modes let you set separate colors for sung and unsung text. When a <code>director.json</code> <code>lyric</code> shot supplies <code>char_times</code>, character highlights follow those absolute timestamps directly (without subtracting highlight lead), while whole-line appearance still uses subtitle lead.</p>
+<p>Choose a solid color or a horizontal, vertical or diagonal gradient. Use the presets, color picker or a six-digit hex code. Swap reverses the two colors. Each gradient spans the full line. Each project keeps its own settings, independent of the spectrum. Use Live subtitle check to preview the colors and render again to update the finished video.</p>
+<p><b>🎛️ Per-shot transitions</b> (button beside “Transition pattern”, or the <b>🎞️</b> button on each timeline row except the last): override any single boundary’s transition style (all 32, including warm fade and soft wipe), <b>duration</b> (<code>0.05</code>–<code>3.00</code> s; clamped so the shot keeps at least 0.05 s hold and audio stays aligned), <b>strength</b> (<code>0%</code>–<code>200%</code>; 0% softens toward a cross-dissolve, 200% boosts flash/zoom/blur/ripple), and <b>softness</b> (<code>0%</code>–<code>100%</code>; feathers wipe/shape/slide edges and applies smoother easing), with a looping live preview. <code>director.json</code> supports the same object syntax: <code>"transition": {"style": "filmburn", "duration": 1.1, "strength": 0.75, "softness": 0.6}</code>.</p>
+<p><b>🎥 Camera motion</b> (under “Transition pattern”, on by default for new projects: Random, Strong 20%): tick it and the photos move slowly, in nine kinds: push in, pull out, pan left/right, pan up/down, push in and drift, pan corner to corner, pull out and drift (from a corner back to the whole photo), push in and turn (turning a little), and push in, then pull back; the title, subtitles, golden words and spectrum stay still. It is chosen like the transitions: <b>Single style</b>, <b>In turn</b> (all nine, one after another) or <b>Random</b> (<b>🎲 Reshuffle</b> draws another set; the same set always renders the same way). The amount is <b>Light</b> (the photo enlarged 5%), <b>Medium</b> (10%) or <b>Strong</b> (20%): the more, the more it moves and the softer the photo, and the further the turn (about 1.4, 2.6 and 4.8 degrees). Tick <b>Ease in and out</b> and each photo's motion starts slowly, speeds up and ends slowly; unticked it moves at one speed. Each photo card (and the own photo of an intro, interlude or outro) has a <b>🎥 Motion</b> menu too, to give that photo its own kind or <b>Still</b>; the choice follows the photo (dragging, swapping, inserting) and goes back to “Like the whole MV” when another photo is put there. When one photo stays for several lines, its motion runs from the transition that brings it in to the one that takes it away, so the longer it stays the slower it moves; in a transition both photos are drawn where they are at that moment, so nothing jumps. <b>🎵 Live subtitle check</b> moves the same way. Cards without a photo and plain lyric videos do not move. With camera motion every held frame is computed, so the render takes somewhat longer; without it nothing changes.</p>
+<p><b>🔁 Swap audio only</b> (beside the render button, shown once there is a finished MV): the picture stays as it is and only the finished MV’s sound is replaced with the audio chosen now in <b>🎵 Audio</b>; it takes a few seconds, no render, and the new MV replaces the old one. The page asks first and shows both lengths, and warns when they differ by more than 0.5 s, because the subtitles were timed for the rendered sound (a longer new audio is cut at the end; a shorter one makes the MV shorter). The spectrum bars stay those of the render. Good for another mix or another singer of the same song; for a different song, render again. Not while the MV is rendering.</p>
+<p><b>📂 Open folder</b> shows the finished MV in Explorer. <b>📤 Import project</b> reads an exported project JSON: photos, the Whisper result, the finished MV and audio outside the library found at the paths in the JSON are copied into the project. If the song already has a project with that name you are asked whether to overwrite it or keep both.</p>
+<p>The MV never shows the word “AI”: credits use the cover singer name from Settings.</p>
+<h3 id="simple-cards">Simple cards (when you have no photos)</h3>
+<p>With no photos, and when lyrics alone are not enough, press <b>🎲 Card lottery</b> in the photo step: the app draws a minimalist picture card for every part that has <b>no photo</b> (intro, interludes and outro too). Ten no-GPU original styles share the same lyric planning and ten tones: <b>Simple (Claude)</b> (light flat comic style), <b>Simple (Claude · SVG)</b> (the same pictures as Simple (Claude), drawn as vectors: smoother lines, soft shading on people and buildings, glowing windows and lamps at night; about 1 s a card, a little slower than Simple (Claude)), four Pillow-rendered <b>Simple (Gemini)</b> engines (<b>Modern</b>, <b>Classical</b>, <b>Cute</b>, <b>Sci-Fi</b>), and four Bezier-vector + gradient/glow <b>Simple (SVG)</b> engines via <code>resvg-py</code> (<b>Modern</b>, <b>Classical</b>, <b>Cute</b>, <b>Sci-Fi</b>), all Gemini and SVG styles supporting 16 facial expressions. No network is needed and there is nothing to generate or import.</p>
+<ul>
+<li><b>Align the lyrics first</b>: a card is put together for each line: a place, the light and weather, who is in the picture and how, a small thing that goes with the words (rain when the line says rain, a night sky and a shooting star for “shooting star”, a letter for “letter”), and how close the picture is. Lines without a known word follow the song's own places and lights. No two cards of a song are the same. Chinese words and a few common English ones are known; lyrics in other languages take turns through the song's places. This is a rough match, not a drawing of the line.</li>
+<li><b>Each song has a world of its own</b>: the few places where it happens, the lights it moves through (day to dusk to night, say), the palette, the line, the border, and the hair and clothes of its two people belong to the song and stay the same throughout. The app remembers the places and looks of the songs before, and a new song keeps away from them, so it does not look like the last one.</li>
+<li><b>Faces, numbers, who</b>: every line is first taken apart (who, to whom, verbs, nouns, where, how, when, tone). So far this gives the people sixteen faces (laughing, wry, a tear, crying, angry, shy, in love, surprised, worried, missing someone, lonely, sleepy, firm…) from the line's words of feeling, draws as many of a thing as the line says (兩顆星 is two stars), and shows the other person in a one-person card when the line is only about 你 or 她.</li>
+<li><b>Verbs and prepositions</b>: a line's action is read with the thing next to it. “送你／給妳／把…給你” (give) hands the thing to the other one, “拿著／抱著” (hold) has it in hand, “看著／望著” (look at) shows them looking at it from behind, “追／走向／往” (go to) has them walking to it far ahead, “…下” (under) puts it large over their heads, “和你／跟你／與你” (with you) makes it the two of them, and “從…到…” (from… to…) a road into the distance; waiting, riding, writing and listening too. Only words close together in the same short phrase count; “看不見”, “往事” and feelings such as “勇氣” or “幸福” do not.</li>
+<li><b>The song name first, more things</b>: when the song's name is a thing (彩虹, 小雨), the whole song is built around it; about 500 more things (Fluent Emoji pictures with Chinese keywords) are used when no hand-drawn element matches a line; a line about clouds (雲, 陰天) gets a cloudy sky. Cards already drawn stay as they are; draw again with 🎲 Card lottery to get them.</li>
+<li><b>Places and things</b>: a place is put together from terrain × landmark × foreground (31 terrains, 150 landmarks, 25 foregrounds; a lighthouse, a Ferris wheel, a chapel, a pagoda, a torii, a tree house, a water wheel, a wishing tree, a cable car…), besides a café, a library, a train, a night market and more; every song has 16 places. About 1,500 things can come from the words (a thought of the other one, a suitcase, a phone, a ring, a candle, a guitar, fireworks, foods, animals, plants, clothes, furniture, instruments, vehicles…); a line sung again shows another of its things. When a line matches several words, the longest wins (“鯊魚” is the shark, not “魚”, the fish). Landmarks such as a hospital, a gravestone or a factory only appear when the words name them. (There used to be three ways of drawing, Simple, Standard and Premium; now there is one, the former Premium. Cards drawn before stay as they are.)</li>
+<li><b>The whole song is read before a card is picked</b>, so the song looks like one storyboard:
+<ul>
+<li><b>Sections</b>: from how the lines repeat it finds the verses, the lines leading into the chorus, the chorus (and which time round), and the bridge; no network needed. One person in the verses, the two of them in the choruses and nearer each time round, apart in the bridge; a line's own words (we, she, tears ...) still win.</li>
+<li><b>The day only grows later</b>, from the first card to the last; each chorus keeps one light, later than the chorus before.</li>
+<li><b>Every chorus goes back to one landmark</b>, seen from near, straight on or far away, with changing foregrounds, shots and stances.</li>
+<li><b>One thing of the song's own</b>: what the words name most (an umbrella, a letter, a photo ...) comes back at the start of every section, in one colour; with nothing in the words, the lead wears a red scarf throughout.</li>
+<li><b>More shots</b>: small people in a wide view, the view mirrored in water at their feet, small and dark against a huge moon (or sun), two people each in one half of the card, the view through a room's window, a few photos, a snow globe, a faded memory, a tilted camera. Words such as 回憶 (memory), 照片 (photo), 月光 (moonlight), 窗 (window), 亂 (confusion) ask for the matching shot; the same special shot never comes twice running. More than forty ways to stand (chin in hand, hands over the face, cheering, sitting on the ground, walking side by side, back to back, dancing, watching the stars ...).</li>
+<li><b>A line that matches no word</b>: nothing unrelated is put in. Sometimes the song's own thing again, sometimes only air and sky of the place (birds, clouds, butterflies, falling leaves, fireflies, stars), sometimes nothing, so the people and their faces carry it. A line with two doers ("I walk back, you fly on") has both people in the card.</li>
+<li><b>More than one picture for a word</b>: common things have several pictures that take turns (hearts, stars, a letter, a clock, a ring…), so the second and third time a word comes in a song its card is another one; the song's own thing does not change. About 850 more common nouns, verbs, adjectives and adverbs are known (time, youth, life, sky, hand, song; forget, look for, change, give up, begin; cold, warm, forever, in a hurry, hazy…); they are used when a card has nothing else to show.</li>
+<li><b>More people</b>: when a line names a mother, a father, a grandmother, a grandfather or a child (or childhood), the card shows that person: beside the lead when the line has "I" in it, alone otherwise. Childhood is the lead drawn small. "The girl" or "the boy" shows that one of the song's two people.</li>
+<li>A word right after 沒有 / 不再 / 別 (no / no longer / don't) is not drawn (“no rain” means no rain).</li>
+<li>The last card is the first place again, at night, small against the moon. Sixteen places per song.</li>
+<li>Limits to know: the sections are guessed from repeated lines, so a song whose lines hardly repeat is treated as one long verse (it is still drawn, only without the chorus that returns to one place); some shots are put together from two painted cards, so a card takes a moment.</li>
+</ul></li>
+<li><b>Your photos are not touched</b>: only empty parts are filled. A card is a photo like any other: click it to put your own photo there, or drag it to reorder.</li>
+<li><b>Tone</b>: ten of them (Fresh, Warm vintage, Night blue, Black and white, Old photo sepia, Faded film, Soft pastel, Vivid, Teal and orange cinema, Purple-pink dream). One tone for the whole song; after choosing another tone, press Card lottery again to draw a new set in it.</li>
+<li><b>Drawing again</b>: when there are cards already, <b>🎲 Card lottery</b> first asks whether to clear them and draw a new set. OK clears the cards the app drew and draws a new set with another look, in the tone now chosen; Cancel does nothing. Your photos and the timeline stay (“Delete all” also resets the timeline).</li>
+</ul>
+<h3 id="ai-cards">AI picture cards (an NVIDIA graphics card is needed)</h3>
+<p>For richer pictures than the simple cards, change the <b>style</b> in the card row from “Simple (Claude) / Simple (Gemini)” to <b>AI drawing</b> and press <b>🎲 Card lottery</b>. The plan of the cards (which line gets which place, light and people) is the same as for the simple cards; the pictures are drawn on this computer's graphics card by an image model (FLUX.2 klein 4B) in a watercolour look, with the same two people on every card.</p>
+<ul>
+<li><b>Needs</b>: an NVIDIA graphics card with 6 GB of memory or more (about 9 s a card on an 8 GB RTX 4060, about 6 minutes for a song of 40 cards). Otherwise the menu says “not on this computer”; the simple style still works.</li>
+<li><b>First use downloads</b>: the model (about 15 GB) and libraries (about 0.4 GB) into the SING2MV folder; you are asked first. Only this needs the network. Installing SING2MV does not download them.</li>
+<li><b>Four modes</b>: “plain” draws the card as planned, faces showing; “no faces” shows people from behind, from the side or with the face turned away; “scenery only” draws the place and nobody; “small figures” is the scenery with small figures far away.</li>
+<li><b>Tone</b>: the ten tones apply to AI cards too (one tone menu for both styles).</li>
+<li><b>Drawing one card again</b>: under a card you are not happy with, <b>🎨 Redraw…</b> offers “same mode / no faces / scenery only / small figures” and draws only that card again (about 25 s). The AI sometimes gets the number of people or man and woman wrong; draw the card again.</li>
+<li><b>While it draws</b>: buttons that change the project are switched off; play, pause and “Stop” still work. The graphics card is busy, so covers and lyric recognition wait.</li>
+<li>Click any card to see it large; the arrow keys go to the previous and the next one.</li>
+</ul>
+</section>
+
+<section id="jobs">
+<h2>10. Job queue</h2>
+<p><b>Jobs</b> lists every job with its progress and elapsed time. GPU jobs (separation, conversion, Whisper, training) run one at a time; the others wait with their position. Full MV renders have their own lane, so a long render does not hold up a cover. General jobs (imports, key changes, quick remixes, quick MVs) run beside them. <b>Cancel</b> stops a job and its helper programs. <b>Log</b> shows a job's output (coloured, follows the end, copy and clear), also while it runs. Cover progress and logs name what is being converted, e.g. “1/2 Lead”, “2/2 Backing”, “✔ Converted Backing (35 s)”. Separation notices that look like warnings but are harmless (such as ONNX Runtime having no CUDA; our separation models use CUDA through PyTorch) are left out.</p>
+</section>
+
+<section id="settings">
+<h2>11. Settings</h2>
+<ul>
+<li><b>Library folder</b> — where songs are stored (default <code>library</code> inside the SING2MV folder). <b>Choose folder…</b> opens a folder dialog. The folder must be a full path, not a drive root or a program folder, and writable; it cannot be changed while work is running.</li>
+<li><b>Cover singer name</b> and <b>Studio name</b> — shown on the MV title cards.</li>
+<li><b>🎛️ Look</b> (top bar) — switches the colours: console → classic (green) → day (light). Only the look changes; the sing &amp; record and full MV pages keep their own look. The choice is remembered.</li>
+</ul>
+</section>
+
+<section id="data">
+<h2>12. Where things are stored</h2>
+<p>Everything a song uses is one of three kinds:</p>
+<ul>
+<li><b>Original</b> (<code>source</code>): kept as long as the song exists.</li>
+<li><b>Caches</b>: stems (<code>stems</code>, one copy per separation setting), key copies (<code>keys</code>, one copy per track and key), sing &amp; record preparation, the cover cache. Every workspace shares them: whichever needs a copy first makes it, the others reuse it. Deleting a cache never breaks anything; it is made again when needed.</li>
+<li><b>Your work</b>: sing &amp; record takes, AI cover versions, MV projects and videos. Deleting them is final. Takes and cover versions can be used as MV audio.</li>
+</ul>
+<p>The cover's <i>Pitch</i> only changes the converted voice and is kept in the cover cache; the <i>Key</i> setting (in the library, sing &amp; record and AI cover) uses the shared key copies.</p>
+<table>
+<tr><th>Folder (inside SING2MV)</th><th>Contents</th></tr>
+<tr><td><code>library\songs\&lt;song&gt;\</code></td><td><code>source</code> (original), <code>stems</code>, <code>keys</code>, <code>sing</code>, <code>renders</code> (takes and cover versions used as MV audio), <code>cover</code> (cover versions and caches), <code>mv</code> (MV projects)</td></tr>
+<tr><td><code>library\Finished\</code></td><td>shortcuts to each song's finished work (see "Finished folder"); only shortcuts, deleting them loses nothing</td></tr>
+<tr><td><code>library\recordings\</code></td><td>sing &amp; record takes of all songs (one folder per take: vocal, mix, settings)</td></tr>
+<tr><td><code>models\</code></td><td>AI models; <code>models\voices</code> = your RVC voice models</td></tr>
+<tr><td><code>runtime\</code></td><td>Python environments, Applio, ffmpeg, caches, temporary files, training scratch</td></tr>
+<tr><td><code>config\</code>, <code>logs\</code></td><td>settings, logs</td></tr>
+</table>
+<p>To uninstall, shut SING2MV down and delete its folder (copy <code>library</code> and <code>models\voices</code> first if you want to keep them).</p>
+</section>
+
+<section id="trouble">
+<h2>13. Troubleshooting and reporting problems</h2>
+<table>
+<tr><td><i>Windows protected your PC</i> when opening install.bat or start.bat</td><td>Press <i>More info</i> → <i>Run anyway</i>. Next time, tick <i>Unblock</i> in the ZIP's properties before extracting (chapter 2, step 3).</td></tr>
+<tr><td>“Cannot reach the server”</td><td>The console window was closed. Run <code>start.bat</code> again.</td></tr>
+<tr><td>The page says to reload or restart</td><td>Press F5, or <b>Shut down</b> and run <code>start.bat</code> again.</td></tr>
+<tr><td>A model / component is missing</td><td>Run <code>install.bat</code> again; the Home page lists the checks.</td></tr>
+<tr><td>Voice conversion is not installed</td><td>The Applio part of the installation is incomplete: run <code>install.bat</code> again.</td></tr>
+<tr><td>Key change fails</td><td>ffmpeg without Rubber Band: run <code>install.bat</code> again.</td></tr>
+<tr><td>A job is slow</td><td>Check in <b>Jobs</b> whether another GPU job (for example a training) is running.</td></tr>
+<tr><td>MVs are slow and encoded on the CPU</td><td>The MV status line or the quick MV list gives the graphics card encoder's reason (also kept in <code>encoder_errors.log</code> next to the MV). NVIDIA needs driver 570 or newer; after a driver update nothing needs reinstalling.</td></tr>
+<tr><td>Sing &amp; record scores stay low</td><td>Check that <i>Octave matching</i> allows octave differences (when your range differs from the original), then try a few scoring delays with <i>Rescore</i>. <i>🧪 Score the original vocal</i> shows whether the song's reference is sound.</td></tr>
+<tr><td>“Native capture interrupted” or “Segment input interrupted” while recording</td><td>Input has stopped; what was recorded is kept. Enable the input again (in segment mode just press <b>Record this segment</b> again). If it happens often, please report it (see below); capture records are in <code>logs\native-capture.jsonl</code>.</td></tr>
+<tr><td>The black window stays after Shut down</td><td>Close it with its X button; nothing is lost (the jobs have already stopped).</td></tr>
+<tr><td>The voice index seems ignored</td><td>Keep the SING2MV folder path in English letters (for example <code>D:\SING2MV</code>): the index library cannot open paths with Chinese characters.</td></tr>
+</table>
+<p>Server details are in <code>logs\server.log</code>, installation details in <code>logs\install.log</code>.</p>
+<h3>Reporting a problem</h3>
+<p>Open a new issue on <a href="https://github.com/nilson0606/SING2MV/issues" target="_blank" rel="noopener">GitHub Issues</a> with:</p>
+<ul>
+<li>what you did, what you expected and what happened (copy the error message or add a screenshot);</li>
+<li>when it happened, the Windows version and the graphics card;</li>
+<li>the relevant part of the logs: <code>logs\server.log</code>, <code>logs\install.log</code> for installation problems, <code>logs\native-capture.jsonl</code> for input problems. Look through it first: leave out any file names or paths you do not want to make public.</li>
+</ul>
+</section>
+
+<section id="licences">
+<h2>14. Licences and responsible use</h2>
+<p>SING2MV itself is released under the MIT licence (see <code>LICENSE</code>). The open-source components and models it uses have their own licences, listed in <code>THIRD_PARTY.md</code>; all are downloaded by the installer and none is part of this program. Notably: Applio (MIT), RMVPE (downloaded from lj1995/VoiceConversionWebUI, MIT), basic-pitch (Apache-2.0), GeneralUser GS sound font (GeneralUser GS licence v2.0), the Sucial male/female model (CC BY-NC-SA 4.0, non-commercial, optional). Some separation models state no licence; <code>THIRD_PARTY.md</code> lists their sources, so check them before any commercial use.</p>
+<p>Import only songs and recordings you have the right to use (YouTube import uses yt-dlp; follow YouTube's terms where you live), use voice models only for voices you have the right to use, and do not present a converted voice as someone else's real performance.</p>
+</section>
+
+</main>
+</div>
+</body>
+</html>

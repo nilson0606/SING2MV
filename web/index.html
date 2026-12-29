@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SING2MV</title>
+<link rel="stylesheet" href="/css/style.css">
+<script>
+  // look chosen with the 外觀 button (before the page paints, so it does not flash)
+  try { var th = localStorage.getItem('sing2mv.theme'); document.documentElement.dataset.theme = (th === 'classic' || th === 'day') ? th : 'studio'; }
+  catch (e) { document.documentElement.dataset.theme = 'studio'; }
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">SING<span>2</span>MV</div>
+  <nav class="tabs" id="tabs">
+    <button data-page="home" data-i18n="nav.home">首頁</button>
+    <button data-page="library" data-i18n="nav.library">歌曲庫</button>
+    <button data-page="sing" data-i18n="nav.sing">唱錄</button>
+    <button data-page="mv" data-i18n="nav.mv">MV</button>
+    <button data-page="cover" data-i18n="nav.cover">AI 翻唱</button>
+    <button data-page="jobs" data-i18n="nav.jobs">工作佇列</button>
+    <button data-page="settings" data-i18n="nav.settings">設定</button>
+  </nav>
+  <div class="spacer"></div>
+  <button type="button" id="mv-progress-pill" class="badge mv-prog-pill hidden"></button>
+  <span id="queue-indicator" class="badge"></span>
+  <select id="lang-select" data-i18n-aria="nav.language">
+    <option value="zh-TW">繁體中文</option>
+    <option value="en">English</option>
+  </select>
+  <button class="btn small" id="theme-btn" type="button"></button>
+  <a class="btn small" id="manual-link" href="/manual/manual.zh-TW.html" target="_blank" data-i18n="nav.manual">操作手冊 ↗</a>
+  <button class="btn small danger" id="shutdown-btn" data-i18n="nav.shutdown">全部關閉</button>
+</header>
+
+<main>
+  <div id="version-banner" class="banner warn hidden"></div>
+
+  <!-- HOME -->
+  <section class="page" id="page-home">
+    <div class="panel home-recent-panel hidden" id="home-recent-panel">
+      <div class="row home-recent-head">
+        <h2 data-i18n="home.recent" style="margin:0;flex:1">最近工作 · 一鍵繼續</h2>
+        <button type="button" class="btn small" id="home-recent-all" data-goto="library" data-i18n="home.recent_all">前往歌曲庫 ↗</button>
+      </div>
+      <div class="home-recent-list" id="home-recent-list"></div>
+    </div>
+    <div class="grid">
+      <div class="panel">
+        <h2 data-i18n="home.status">系統狀態</h2>
+        <svg class="home-hero" viewBox="0 0 1100 460" role="img" aria-label="SING2MV">
+          <defs>
+            <linearGradient id="hero-bg" x2="0" y2="1">
+              <stop stop-color="#0e151d"/><stop offset="1" stop-color="#1b2630"/>
+            </linearGradient>
+            <radialGradient id="hero-glow" cx=".75" cy=".55" r=".55">
+              <stop stop-color="#21535e"/><stop offset="1" stop-color="#162029" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <rect width="1100" height="460" fill="url(#hero-bg)"/>
+          <rect width="1100" height="460" fill="url(#hero-glow)"/>
+          <g font-family="Segoe UI, Microsoft JhengHei, sans-serif" font-weight="700">
+            <text x="54" y="233" font-size="84" fill="#e9eef4" textLength="394" lengthAdjust="spacingAndGlyphs">SING<tspan fill="#39d7ef">2</tspan>MV</text>
+            <text x="59" y="281" font-size="29" fill="#9aabb9" data-i18n="home.tagline">唱錄 • AI 翻唱 • MV</text>
+          </g>
+          <g transform="translate(480 80) rotate(-5)">
+            <rect x="-4" y="-4" rx="7" width="344" height="197" fill="#141d25" stroke="#50737d"/>
+            <image data-home-img="library" width="336" height="189"/>
+          </g>
+          <g transform="translate(785 46) rotate(5)">
+            <rect x="-4" y="-4" rx="7" width="296" height="170" fill="#141d25" stroke="#526875"/>
+            <image data-home-img="cover" width="288" height="162"/>
+          </g>
+          <g transform="translate(597 168) rotate(2)">
+            <rect x="-4" y="-4" rx="7" width="440" height="251" fill="#141d25" stroke="#38c9d9"/>
+            <image data-home-img="mv" width="432" height="243"/>
+          </g>
+        </svg>
+        <dl class="kv" id="status-kv"></dl>
+        <div class="update-check"><button class="btn small" id="update-check" data-i18n="home.update_check">檢查更新</button><span id="update-result" class="small"></span></div>
+      </div>
+      <div class="panel">
+        <h2 data-i18n="home.start">開始</h2>
+        <p class="muted" data-i18n="home.start_hint">先到「歌曲庫」加入歌曲，再選擇要做的事。</p>
+        <div class="home-cards">
+          <button class="home-card" data-goto="library"><img data-home-img="library" alt="" loading="lazy" width="640" height="360"><span class="hc-title" data-i18n="nav.library">歌曲庫</span><span class="hc-desc muted small" data-i18n="home.card.library">從 YouTube 或音檔加入歌曲，分離人聲與伴奏、升降 Key。</span></button>
+          <button class="home-card" data-goto="sing"><img data-home-img="sing" alt="" loading="lazy" width="640" height="360"><span class="hc-title" data-i18n="nav.sing">唱錄</span><span class="hc-desc muted small" data-i18n="home.card.sing">跟著原唱旋律唱，即時看音高，錄音並評分。</span></button>
+          <button class="home-card" data-goto="mv"><img data-home-img="mv" alt="" loading="lazy" width="640" height="360"><span class="hc-title" data-i18n="nav.mv">MV</span><span class="hc-desc muted small" data-i18n="home.card.mv">用照片和歌詞做 MV，或用音檔一鍵做快速 MV。</span></button>
+          <button class="home-card" data-goto="cover"><img data-home-img="cover" alt="" loading="lazy" width="640" height="360"><span class="hc-title" data-i18n="nav.cover">AI 翻唱</span><span class="hc-desc muted small" data-i18n="home.card.cover">訓練自己的音色模型，把歌換成你的聲音。</span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- LIBRARY -->
+  <section class="page" id="page-library">
+    <div class="split lib-split">
+      <div class="panel lib-sidebar">
+        <div class="lib-side-head">
+          <div class="lib-side-title">
+            <h2 data-i18n="lib.title" style="margin:0">歌曲庫</h2>
+            <span class="badge lib-count-badge" id="lib-song-count"></span>
+          </div>
+          <button type="button" class="btn small" id="open-finished" data-i18n="lib.finished_open" data-i18n-title="lib.finished_hint">📂 成品資料夾</button>
+        </div>
+        <div class="lib-add-bar">
+          <input type="text" id="new-song-title" data-i18n-placeholder="lib.new_placeholder">
+          <button type="button" class="btn primary lib-add-btn" id="new-song-btn" data-i18n="lib.add">新增歌曲</button>
+        </div>
+        <div class="lib-search-wrap">
+          <span class="lib-search-ico" aria-hidden="true">🔍</span>
+          <input type="text" id="song-search" data-i18n-placeholder="lib.search">
+          <button type="button" class="lib-search-clear hidden" id="song-search-clear" data-i18n-aria="lib.search_clear" data-i18n-title="lib.search_clear">✕</button>
+        </div>
+        <div class="lib-toolbar">
+          <div class="lib-filter-chips" id="lib-filter-chips" role="group" data-i18n-aria="lib.filter_label"></div>
+          <select id="song-stage-filter" class="hidden" aria-hidden="true" tabindex="-1" data-i18n-aria="lib.filter_label"></select>
+          <div class="lib-sort-row">
+            <span class="muted small" data-i18n="lib.sort_prefix">排序</span>
+            <select id="song-sort" data-i18n-aria="lib.sort_label"></select>
+          </div>
+        </div>
+        <div class="list lib-song-list" id="song-list"></div>
+        <div class="lib-sidebar-foot">
+          <span class="muted small lib-usage" id="library-usage"></span>
+          <button type="button" class="btn small lib-path-btn" id="lib-path-btn" popovertarget="lib-path-popover" data-i18n="lib.path_btn">📍 位置</button>
+          <div id="lib-path-popover" popover class="lib-path-popover">
+            <p class="small mono" id="library-path" style="margin:0"></p>
+          </div>
+        </div>
+      </div>
+      <div class="panel lib-detail" id="song-detail"></div>
+    </div>
+  </section>
+
+  <!-- SING / MV / COVER (filled by later stages) -->
+  <section class="page" id="page-sing"><div class="panel"><h2 data-i18n="nav.sing">唱錄</h2><p class="muted" data-i18n="common.coming">這一區正在開發中。</p></div></section>
+  <section class="page" id="page-mv"><div class="panel"><h2 data-i18n="nav.mv">MV</h2><p class="muted" data-i18n="common.coming">這一區正在開發中。</p></div></section>
+  <section class="page" id="page-cover"><div class="panel"><h2 data-i18n="nav.cover">AI 翻唱</h2><p class="muted" data-i18n="common.coming">這一區正在開發中。</p></div></section>
+
+  <!-- JOBS -->
+  <section class="page" id="page-jobs">
+    <div class="panel">
+      <div class="row"><h2 data-i18n="jobs.title" style="margin:0;flex:1">工作佇列</h2>
+        <button class="btn small" id="jobs-clear" data-i18n="jobs.clear">🧹 清除已完成</button></div>
+      <p class="muted small" data-i18n="jobs.hint">顯示卡工作一次只跑一個，其他排隊；不用顯示卡的工作可以同時跑。</p>
+      <div class="row hidden" id="jobs-demo-row">
+        <span class="muted" data-i18n="jobs.demo">測試工作：</span>
+        <input type="number" id="demo-seconds" value="15" min="1" max="600" style="width:80px">
+        <span class="muted" data-i18n="common.seconds">秒</span>
+        <button class="btn" id="demo-gpu" data-i18n="jobs.demo_gpu">加入（顯示卡佇列）</button>
+        <button class="btn" id="demo-cpu" data-i18n="jobs.demo_cpu">加入（一般佇列）</button>
+      </div>
+      <div class="list" id="job-list" style="margin-top:12px"></div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="page" id="page-settings">
+    <div class="panel">
+      <h2 data-i18n="set.title">設定</h2>
+      <div class="kv">
+        <dt data-i18n="set.library_dir">歌曲庫位置</dt>
+        <dd class="row"><input type="text" id="set-library" style="flex:1 1 300px;min-width:0"><button class="btn" id="set-library-pick" data-i18n="set.library_pick">選擇資料夾…</button><button class="btn hidden" id="set-library-pick-cancel" data-i18n="set.library_pick_cancel">取消資料夾選擇</button><button class="btn" id="set-library-save" data-i18n="common.save">儲存</button></dd>
+        <dd class="muted small" data-i18n="set.library_hint">歌曲、分軌、錄音、翻唱和 MV 都存在這裡。請選專用資料夾（不能是磁碟根目錄）；有工作進行中時不能更換。換位置不會搬動或刪除舊位置的檔案。</dd>
+        <dt data-i18n="set.singer">翻唱者名稱</dt>
+        <dd class="row"><input type="text" id="set-singer" maxlength="80"></dd>
+        <dt data-i18n="set.studio">工作室名稱</dt>
+        <dd class="row"><input type="text" id="set-studio" maxlength="80"><button class="btn" id="set-names-save" data-i18n="common.save">儲存</button></dd>
+      </div>
+      <p class="muted small" data-i18n="set.names_hint">名稱會出現在 MV 的名牌卡上。</p>
+    </div>
+  </section>
+</main>
+
+<dialog id="confirm-dialog">
+  <p id="confirm-text"></p>
+  <div class="row" style="justify-content:flex-end">
+    <button type="button" class="btn" id="confirm-no" autofocus data-i18n="common.cancel">取消</button>
+    <button type="button" class="btn danger" id="confirm-yes" data-i18n="common.ok">確定</button>
+  </div>
+</dialog>
+<dialog id="prompt-dialog" aria-labelledby="prompt-label">
+  <form method="dialog" id="prompt-form">
+    <label id="prompt-label" for="prompt-input"></label>
+    <input type="text" id="prompt-input" autofocus>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="btn" id="prompt-cancel" data-i18n="common.cancel">取消</button>
+      <button type="submit" value="ok" class="btn primary" id="prompt-ok" data-i18n="common.ok">確定</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast"></div>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

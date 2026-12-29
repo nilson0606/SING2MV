@@ -1,0 +1,158 @@
+/* SING2MV: this page runs inside the SING2MV window. Songs come from the
+   SING2MV library, so YouTube entry, file import, install help and the
+   library-location chooser of the stand-alone version are hidden. */
+html[data-sing2mv] .language-picker,
+html[data-sing2mv] #local-section:not([data-state="warning"]),
+html[data-sing2mv] #install-guide,
+html[data-sing2mv] .library-location,
+html[data-sing2mv] #song-form,
+html[data-sing2mv] label[for="source-kind"],
+html[data-sing2mv] #source-kind,
+html[data-sing2mv] label[for="local-media-file"],
+html[data-sing2mv] #local-media-file,
+html[data-sing2mv] #local-media-cancel,
+html[data-sing2mv] #prepare-section details:has(#probe),
+html[data-sing2mv] #mv-panel,
+html[data-sing2mv] #mv-library-panel,
+html[data-sing2mv] #mv-clear-all,
+html[data-sing2mv] #mv-clear-result,
+html[data-sing2mv] a[href="#local-section"] { display: none !important; }
+html[data-sing2mv] body { background: var(--bg, #0b1118); }
+/* Compact embedded chrome: SING2MV shell already renders brand, theme switcher, and language picker */
+html[data-sing2mv] main > header,
+html[data-sing2mv] .studio-intro { display: none !important; }
+html[data-sing2mv] main { padding-top: 10px; }
+/* Light (day) theme synced from SING2MV shell */
+:root[data-theme="day"], html[data-sing2mv][data-theme="day"] {
+  color-scheme: light;
+  --bg:#eef2f6; --card:#ffffff; --line:#cbd5e1; --text:#1e293b; --soft:#475569;
+  --accent:#0e7490; --warm:#b45309; --notice-bg:#e0f2fe; --notice-border:#7dd3fc;
+  --input-border:#94a3b8; --input-bg:#f8fafc; --button-text:#ffffff;
+  --secondary-border:#94a3b8; --video-bg:#e2e8f0; --placeholder-border:#94a3b8;
+  --track:#cbd5e1; --graph-bg:#f1f5f9; --beat-idle:#cbd5e1; --accent-glow:#0e749033;
+  --muted-bg:#e2e8f0; --ready-border:#0284c7; --warning-border:#d97706;
+  --inset-bg:#f8fafc; --inset-border:#cbd5e1; --icon-bg:#e0f2fe;
+  --step-border:#cbd5e1; --step-done:#0e7490; --choice-border:#0e7490;
+  --choice-bg:#e0f2fe; --library-heading:#e0f2fe; --chart-grid:#cbd5e1; --chart-label:#475569;
+}
+html[data-sing2mv][data-theme="day"] .card {
+  border-color: rgba(180, 132, 20, .45) !important;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, .08);
+}
+html[data-sing2mv][data-theme="day"] .card:focus-within {
+  border-color: rgba(161, 98, 7, .85) !important;
+  box-shadow: 0 0 0 1px rgba(161, 98, 7, .35), 0 12px 24px -8px rgba(15, 23, 42, .16);
+}
+html[data-sing2mv][data-theme="day"] button.secondary {
+  color: #1e293b; background: #ffffff; border-color: #94a3b8;
+}
+html[data-sing2mv][data-theme="day"] .section-nav {
+  background: #eef2f6f2; border-bottom-color: #cbd5e1;
+}
+html[data-sing2mv][data-theme="day"] #post-audio-box {
+  background: #f0f9ff; border-color: #0284c7; box-shadow: 0 4px 14px rgba(15, 23, 42, .08);
+}
+html[data-sing2mv][data-theme="day"] #post-ab-editor { background: var(--card); }
+html[data-sing2mv][data-theme="day"] #post-ab-editor .ab-editor-heading { background: #f8fafc; }
+html[data-sing2mv][data-theme="day"] #latency-check.card {
+  --accent:#15803d; --accent-glow:#15803d2e; --button-text:#ffffff;
+  --notice-bg:#dcfce7; --notice-border:#86efac; --choice-bg:#dcfce7; --choice-border:#16a34a;
+  background: linear-gradient(180deg, #f0fdf4, #ffffff 70%); border-color: #16a34a !important;
+}
+html[data-sing2mv][data-theme="day"] #segment-output-panel {
+  --accent:#6d28d9; --soft:#4c1d95; --text:#1e1b4b; --button-text:#ffffff;
+  --input-bg:#f5f3ff; --input-border:#a78bfa; --secondary-border:#8b5cf6;
+  background: #f5f3ff; border-color: #8b5cf6;
+}
+html[data-sing2mv][data-theme="day"] #post-dirty-hint { color: #b45309; }
+html[data-sing2mv][data-theme="day"] .sing2mv-note[data-kind="wait"] { background: #fef3c7; border-color: #d97706; color: #78350f; }
+html[data-sing2mv][data-theme="day"] .sing2mv-note[data-kind="bad"] { background: #fee2e2; border-color: #dc2626; color: #7f1d1d; }
+/* microphone permission notice and repeated segment messages (SING2MV) */
+.sing2mv-note { position: sticky; top: 0; z-index: 50; margin: 0 0 8px; padding: 10px 14px; border-radius: 8px;
+  font-weight: 600; line-height: 1.5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.sing2mv-note[hidden] { display: none !important; }
+.sing2mv-note-text { flex: 1 1 320px; min-width: 0; }
+.sing2mv-note-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#sing2mv-open-mic-perms { margin-top: 8px; }
+.sing2mv-note[data-kind="wait"] { background: #3a2f12; border: 1px solid #f2b84b; color: #fcd34d; }
+.sing2mv-note[data-kind="bad"] { background: #3a1414; border: 1px solid #ff6b6b; color: #fca5a5; }
+.sing2mv-echo { margin-top: 6px; }
+/* floating feel like the rest of SING2MV (old AI cover 懸浮感): the card being worked in lifts,
+   buttons rise on hover and sink when pressed */
+html[data-sing2mv] .card { transition: transform .22s ease, box-shadow .22s ease, border-color .2s; }
+html[data-sing2mv] .card:focus-within {
+  transform: translateY(-4px);
+  box-shadow: 0 0 0 1px var(--accent-glow), 0 30px 50px -12px #000d, 0 0 28px var(--accent-glow), inset 0 1px #ffffff12;
+}
+html[data-sing2mv] button { transition: transform .12s ease, box-shadow .12s ease, filter .2s; }
+html[data-sing2mv] button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 4px 0 #0008, 0 10px 18px #0007, 0 0 12px var(--accent-glow); }
+html[data-sing2mv] button:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 2px 5px #0009; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-sing2mv] .card, html[data-sing2mv] button { transition: none; }
+  html[data-sing2mv] .card:focus-within, html[data-sing2mv] button:hover:not(:disabled) { transform: none; }
+}
+/* gold edge on the big blocks, same as the rest of SING2MV */
+html[data-sing2mv] .card { border-color: rgba(245, 200, 76, .42) !important; }
+html[data-sing2mv] .card:focus-within { border-color: rgba(245, 200, 76, .85) !important;
+  box-shadow: 0 0 0 1px rgba(245, 200, 76, .42), 0 30px 50px -12px #000d, 0 0 28px rgba(245, 200, 76, .18), inset 0 1px #ffffff12; }
+/* [SING2MV] removed on request (2026-10-31): voice to the speakers (poor result) and recording
+   diagnostics (off in recording-diagnostics.mjs too) */
+html[data-sing2mv] #voice-output,
+html[data-sing2mv] #recording-diagnostics-panel { display: none !important; }
+/* [SING2MV] segment mode stands out: a bright colour of its own, unlike the grey buttons around it */
+html[data-sing2mv] #segment-open:not(:disabled),
+html[data-sing2mv] #segment-whole:not([hidden]) {
+  background: linear-gradient(135deg, #ff4fa3 0%, #ff7a45 100%) !important;
+  border: 1px solid #ffb38a !important; color: #fff !important; font-weight: 800; letter-spacing: .04em;
+  text-shadow: 0 1px 2px #0006;
+  box-shadow: 0 0 0 1px #ff4fa366, 0 6px 18px -4px #ff4fa3aa, 0 0 22px #ff7a4566, inset 0 1px #ffffff55 !important;
+}
+html[data-sing2mv] #segment-open:not(:disabled):hover,
+html[data-sing2mv] #segment-whole:not([hidden]):hover { filter: brightness(1.12) saturate(1.1); }
+html[data-sing2mv] #segment-open:disabled { opacity: .55; }
+/* 「測試原唱分數」: the delay field beside the button */
+.sing2mv-original-delay { display: inline-flex; align-items: center; gap: 6px; font-size: .9em; white-space: nowrap; }
+.sing2mv-original-delay input { width: 5.5em; }
+.sing2mv-rescore-take { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; font-size: .9em; min-width: 0; }
+.sing2mv-rescore-take select { flex: 1; min-width: 0; }
+
+/* [SING2MV 2026-11-19] 延遲校正 */
+.latency-check{grid-column:1/-1}
+/* [SING2MV 2026-11-20] the input latency is a key setting of the whole page: the calibration has its own colour
+   (bright green; the cards' edge is already gold in SING2MV), on its tab in the nav and throughout the panel */
+#latency-check,.nav-links a[href="#latency-check"]{--accent:#8df07a;--accent-glow:#8df07a40;--button-text:#0b2a10;
+  --signal-button:linear-gradient(180deg,#a8f79a,#5fd86c);--notice-bg:#14281a;--notice-border:#3f7a45;
+  --studio-selected:#1d3a22;--studio-edge:#8df07a55;--studio-light:#8df07a14;--choice-border:#5fb86a;--choice-bg:#173020}
+#latency-check{--line:#3d6b44}
+html[data-sing2mv] #latency-check.card,#latency-check.card{border-color:#8df07a99 !important;border-left:5px solid #8df07a !important;
+  background:linear-gradient(180deg,#14261a,var(--card) 70%)}
+html[data-sing2mv] #latency-check.card:focus-within,#latency-check.card:focus-within{border-color:#8df07a !important;
+  box-shadow:0 0 0 1px #8df07a55,0 30px 50px -12px #000d,0 0 28px #8df07a2e,inset 0 1px #ffffff12}
+#latency-check button:not(.secondary):not(.song-choice):not(:disabled){box-shadow:inset 0 1px #ffffff73,inset 0 -3px #00000040,0 3px #12401b,0 8px 18px #5fd86c38}
+#latency-check button:not(.secondary):not(.song-choice){color:var(--button-text)}
+.nav-links a[href="#latency-check"]{color:#8df07a;border-color:#8df07a66}
+.latency-check .fold-caption output{color:var(--accent);font-variant-numeric:tabular-nums}
+.lc-notes{display:flex;flex-direction:column;gap:10px;min-height:150px;margin:14px 0}
+.lc-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:24px;font-weight:700;color:var(--soft)}
+/* both rows use the same box size, so each note of the next line sits right under the one above */
+.lc-row span{box-sizing:border-box;flex:0 0 74px;width:74px;height:50px;display:flex;align-items:center;justify-content:center;padding:0 4px;border-radius:10px;border:2px solid var(--line)}
+.lc-row span.next{border-color:var(--accent);color:var(--text)}
+.lc-row span.on{color:var(--button-text);background:var(--accent);border-color:var(--accent)}
+.lc-row span.done{opacity:.45}
+.lc-row-next{font-size:20px;opacity:.55}
+.lc-tag{font-size:13px;font-style:normal;font-weight:600;padding:4px 10px;border-radius:999px;border:1px dashed var(--line);color:var(--soft)}
+.lc-row-next span{border-width:1px}
+.lc-count{font-size:56px;font-weight:800;line-height:1;color:var(--accent);font-variant-numeric:tabular-nums}
+.lc-score{font-size:15px;color:var(--text);margin:14px 0 8px}
+.lc-score strong{font-size:44px;color:var(--accent);margin:0 6px;font-variant-numeric:tabular-nums}
+.lc-delay-row{align-items:center;max-width:620px}
+.lc-delay-row label{margin:0;white-space:nowrap}
+.lc-delay-row input{width:110px;flex:0 0 110px}
+.lc-delay-row span{font-size:12px;color:var(--soft)}
+.lc-curve{width:100%;max-width:640px;height:auto;display:block;margin:12px 0}
+.lc-curve:empty{display:none}
+.lc-curve .lc-line{fill:none;stroke:var(--accent);stroke-width:2}
+.lc-curve .lc-axis{stroke:var(--line);stroke-width:1}
+.lc-curve .lc-best{stroke:var(--warm,#f0b35a);stroke-width:1.5;stroke-dasharray:4 3}
+.lc-curve .lc-at{fill:var(--text)}
+.lc-curve .lc-tick{fill:var(--soft);font-size:10px;text-anchor:middle}
