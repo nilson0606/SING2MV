@@ -9,13 +9,14 @@ import threading
 import time
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Union
+from typing import Any, Callable, Union
 
 from .paths import Paths
 from .winlang import default_language
 
 SCHEMA_VERSION = 1
 LANGUAGES = ("zh-TW", "en")
+LIBRARY_MARKER = ".sing2mv-library.json"     # in a library folder that was chosen in the settings: its id
 
 _lock = threading.Lock()
 
@@ -26,6 +27,12 @@ def _defaults(paths: Paths) -> dict[str, Any]:
         # None = not chosen yet; the page then follows the Windows UI language.
         "language": None,
         "library_dir": str(paths.default_library),
+        # of a library chosen elsewhere: the id in its LIBRARY_MARKER file and the disk it was on, to find it
+        # again under another drive letter (library_drive.py). None for the bundled library.
+        "library_id": None,
+        "library_volume": None,
+        # libraries on other drives, shown together with this one: [{"id", "path", "volume", "songs"}]
+        "external_libraries": [],
         "cover_singer_name": "",
         "studio_name": "",
     }
@@ -121,6 +128,7 @@ def load(paths: Paths) -> dict[str, Any]:
     if stored:
         data.update({k: v for k, v in stored.items() if k in data})
     data["schema_version"] = SCHEMA_VERSION
+    data["external_libraries"] = _external_rows(data["external_libraries"])
     return data
 
 
@@ -130,17 +138,16 @@ class SettingsError(ValueError):
         self.code = code
 
 
-def check_library_dir(paths: Paths, value: Any) -> str:
+def check_library_path(paths: Paths, value: Any, *, allow_root: bool = False) -> Path:
     """Same rules as sign_record's library location: a full local path, not a drive root, not one
-    of SING2MV's own folders, created if missing and writable."""
-    import uuid
+    of SING2MV's own folders. Creates nothing."""
     if not isinstance(value, str) or not value.strip():
         raise SettingsError("invalid_library_dir")
     requested = Path(value.strip()).expanduser()
     if not requested.is_absolute():
         raise SettingsError("library_dir_not_absolute")
     requested = Path(os.path.abspath(requested))
-    if requested == Path(requested.anchor):
+    if requested == Path(requested.anchor) and not allow_root:
         raise SettingsError("library_dir_root")
     reserved_dirs = [
         paths.runtime, paths.root / "runtime",
@@ -154,6 +161,13 @@ def check_library_dir(paths: Paths, value: Any) -> str:
         inside = requested == reserved or reserved in requested.parents
         if inside:
             raise SettingsError("library_dir_reserved")
+    return requested
+
+
+def check_library_dir(paths: Paths, value: Any) -> str:
+    """check_library_path, and the folder is created if missing and must be writable."""
+    import uuid
+    requested = check_library_path(paths, value)
     try:
         requested.mkdir(parents=True, exist_ok=True)
         probe = requested / f".sing2mv-write-test-{uuid.uuid4().hex}"
@@ -164,7 +178,56 @@ def check_library_dir(paths: Paths, value: Any) -> str:
     return str(requested.resolve())
 
 
-def update(paths: Paths, changes: dict[str, Any]) -> dict[str, Any]:
+def library_id_of(folder: Path) -> str | None:
+    try:
+        data = json.loads((folder / LIBRARY_MARKER).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    value = data.get("library_id") if isinstance(data, dict) else None
+    return value if isinstance(value, str) and value else None
+
+
+def mark_library(folder: Path) -> str:
+    """Give the library a (new) id."""
+    lib_id = secrets.token_hex(16)
+    try:
+        atomic_write_json(folder / LIBRARY_MARKER, {"schema_version": 1, "library_id": lib_id})
+    except OSError:
+        raise SettingsError("library_dir_not_writable")
+    return lib_id
+
+
+def adopt_library(paths: Paths, folder: Path) -> dict[str, Any]:
+    """The main library is here from now on."""
+    return update(paths, {"library_dir": str(folder)})
+
+
+def set_external(paths: Paths, lib_id: str, folder: Path | None = None, volume: int | None = None, *,
+                 songs: int | None = None, add: bool = False, remove: bool = False) -> dict[str, Any]:
+    def change(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        row = next((r for r in rows if r["id"] == lib_id), None)
+        if remove:
+            return [r for r in rows if r is not row]
+        if row is None:
+            if not add:
+                return rows
+            row = {"id": lib_id}
+            rows = [*rows, row]
+        if folder is not None:
+            row.update(path=str(folder), volume=volume)
+        if songs is not None:
+            row["songs"] = songs
+        return [r for r in rows if r is row or r.get("path") != row["path"]]
+    return update(paths, {}, externals=change)
+
+
+def _external_rows(value: Any) -> list[dict[str, Any]]:
+    return [dict(r) for r in value if isinstance(r, dict) and isinstance(r.get("id"), str)
+            and isinstance(r.get("path"), str)] if isinstance(value, list) else []
+
+
+def update(paths: Paths, changes: dict[str, Any], *,
+           externals: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None) -> dict[str, Any]:
     with _lock:
         # Saving writes the whole file: with nothing read, every other setting would go back to its default.
         try:
@@ -182,6 +245,11 @@ def update(paths: Paths, changes: dict[str, Any]) -> dict[str, Any]:
                     raise SettingsError("invalid_language")
             elif key == "library_dir":
                 value = check_library_dir(paths, value)
+                new = Path(value).resolve()
+                for row in data["external_libraries"]:
+                    other = Path(row["path"]).resolve()
+                    if new == other or new in other.parents or other in new.parents:
+                        raise SettingsError("library_inside")
             elif key in ("cover_singer_name", "studio_name"):
                 if not isinstance(value, str) or len(value) > 80:
                     raise SettingsError("invalid_name")
@@ -189,6 +257,8 @@ def update(paths: Paths, changes: dict[str, Any]) -> dict[str, Any]:
             else:
                 raise SettingsError("unknown_setting")
             data[key] = value
+        if externals is not None:
+            data["external_libraries"] = externals(data["external_libraries"])
         # Resolve the bundled library from the current root on every launch.
         # Only an explicitly selected non-default location needs persistence.
         stored = dict(data)
@@ -197,6 +267,15 @@ def update(paths: Paths, changes: dict[str, Any]) -> dict[str, Any]:
         with suppress(OSError, ValueError, RuntimeError):
             if library == paths.default_library or library.resolve() == paths.default_library.resolve():
                 stored.pop("library_dir")
+        if "library_dir" not in stored:
+            for key in ("library_id", "library_volume"):
+                stored.pop(key, None)
+                data[key] = None
+        elif "library_dir" in changes:
+            lib_id = library_id_of(library) or mark_library(library)
+            volume = library.stat().st_dev or None
+            stored.update(library_id=lib_id, library_volume=volume)
+            data.update(library_id=lib_id, library_volume=volume)
         atomic_write_json(paths.settings_file, stored)
         _last_good[str(paths.settings_file)] = stored
         return data

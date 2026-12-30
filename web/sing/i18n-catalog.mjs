@@ -130,6 +130,8 @@ export const messages = {
   "這首歌沒有音訊，請到「歌曲庫」重新匯入。": "This song has no audio. Import it again in the Library.",
   "基準尚未就緒。": "The reference is not ready yet.",
   "工作已清除或不存在。": "The job was cleared or does not exist.",
+  "歌曲庫所在的硬碟未連接，接上後會自動恢復。": "The drive with the song library is not connected; it comes back when you plug it in.",
+  "正在搬移歌曲庫，完成後再試。": "Songs are being moved. Try again when it is done.",
   "歌曲庫位置已變更，請重新整理錄音清單。": "The library location changed. Refresh the recording list.",
   "另一筆錄音正在轉檔，請稍後再試。": "Another recording is being converted. Try again in a moment.",
   "錄音網址無效。": "Invalid recording address.",

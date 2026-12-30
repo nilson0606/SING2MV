@@ -217,8 +217,8 @@ def _save_takes_disk_index(root: Path, entries_map: dict[str, tuple[tuple[int, i
         tmp.unlink(missing_ok=True)
 
 
-def recordings_root(ctx: Context) -> Path:
-    return Path(ctx.settings()["library_dir"]) / "recordings"
+def recordings_roots(ctx: Context) -> list[Path]:
+    return [root / "recordings" for root in ctx.libraries.roots()]
 
 
 def _take(arc: RecordingArchive, rec_id: str) -> dict[str, Any] | None:
@@ -256,10 +256,23 @@ def _deleted(arc: RecordingArchive) -> set[str]:
 
 
 def saved_takes(ctx: Context) -> list[dict[str, Any]]:
-    """Every take of the post-production list, newest first. Uses a short-lived in-memory snapshot
+    """Every take of the post-production list of every connected library, newest first."""
+    roots = recordings_roots(ctx)
+    if len(roots) == 1:
+        return _takes_in(roots[0])
+    gone = {i for root in roots for i in _deleted(RecordingArchive(root))}
+    out: dict[str, dict[str, Any]] = {}
+    for root in roots:
+        for row in _takes_in(root):
+            if row["id"] not in gone:
+                out.setdefault(row["id"], row)
+    return sorted(out.values(), key=lambda r: r["created"], reverse=True)
+
+
+def _takes_in(raw_root: Path) -> list[dict[str, Any]]:
+    """The takes of one recordings folder. Uses a short-lived in-memory snapshot
     keyed by archive revision + folder/deleted mtime, backed by a compact .takes_index.json on disk
     so unchanged recordings never re-parse large metadata.json files."""
-    raw_root = recordings_root(ctx)
     if not raw_root.is_dir():
         return []
     root = raw_root.resolve()
@@ -336,11 +349,14 @@ def saved_takes(ctx: Context) -> list[dict[str, Any]]:
 
 def take_for_path(ctx: Context, path: str) -> dict[str, Any] | None:
     """The saved take whose finished mix is this file, or None (any other file, a deleted take, a segment)."""
-    try:
-        root = recordings_root(ctx).resolve()
-        target = Path(path).resolve()
-        rel = target.relative_to(root)
-    except (OSError, ValueError):
+    for raw_root in recordings_roots(ctx):
+        try:
+            root, target = raw_root.resolve(), Path(path).resolve()
+            rel = target.relative_to(root)
+            break
+        except (OSError, ValueError):
+            continue
+    else:
         return None
     if len(rel.parts) != 2 or not RECORDING_ID.match(rel.parts[0]) or not rel.parts[1].startswith("mix."):
         return None

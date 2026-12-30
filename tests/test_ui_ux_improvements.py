@@ -508,7 +508,7 @@ def test_saved_takes_disk_index_and_invalidation(tmp_path, monkeypatch):
 
     rec_root = tmp_path / "recordings"
     rec_root.mkdir()
-    ctx = types.SimpleNamespace(settings=lambda: {"library_dir": str(tmp_path)})
+    ctx = types.SimpleNamespace(libraries=types.SimpleNamespace(roots=lambda: [tmp_path]))
 
     def make_rec(title: str, *, segment: bool = False, pending: bool = False) -> str:
         rid = str(uuid.uuid4())

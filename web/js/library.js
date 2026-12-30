@@ -6,6 +6,7 @@ import { bus, state, selectSong, songById, mediaUrl, reloadJobs } from './app-st
 import { jobBox } from './jobview.js';
 import { lyricVideoBody } from './lyric-video.js';
 import * as align from './stem-align.js';
+import { externalOf, hasExternal, moveDialog } from './library-drive.js';
 
 let filter = '';
 let sortBy = 'created';
@@ -60,7 +61,7 @@ function syncHeroLive(song) {
 async function loadSizes() {
   try {
     const res = await api.get('/api/storage');
-    sizes = res.songs || {};
+    sizes = { ...sizes, ...(res.songs || {}) };   // songs of an unplugged drive keep theirs for when it is back
     setText($('#library-usage'), 'storage.library', fmtBytes(res.total || 0), fmtBytes((res.disk || {}).free || 0));
     renderList();
     syncHeroLive(songById(state.selectedSongId));
@@ -266,6 +267,7 @@ function renderList() {
     },
     el('div', { class: 'lib-item-top' },
       el('b', { class: 'lib-item-title' }, s.title),
+      s.external ? el('span', { class: 'badge', title: (externalOf(s) || {}).path }, t('ext.badge')) : null,
       sourceBadge(s)),
     el('div', { class: 'lib-item-sub' },
       el('span', { class: 'muted small lib-item-meta' }, meta),
@@ -307,13 +309,15 @@ function renderDetail() {
       el('p', { class: 'muted small', style: 'margin:0;max-width:420px' }, t('lib.pick_song_hint'))));
     return;
   }
+  const place = `${hasExternal()}:${song.external || ''}`;
   // same song, source, title and language: keep the panel (open sections, typed links)
   if (box.dataset.song === song.song_id && box.dataset.sourceKey === JSON.stringify(song.source || null) && box.dataset.title === song.title
-      && box.dataset.lang === language()) {
+      && box.dataset.lang === language() && box.dataset.place === place) {
     syncHeroLive(song);
     return;
   }
   box.dataset.lang = language();
+  box.dataset.place = place;
   box.dataset.song = song.song_id;
   box.dataset.sourceKey = JSON.stringify(song.source || null);
   box.dataset.title = song.title;
@@ -353,6 +357,7 @@ function renderDetail() {
       el('h2', { class: 'lib-hero-title' }, song.title),
       el('div', { class: 'lib-hero-actions' },
         el('button', { type: 'button', class: 'btn small', title: t('lib.finished_hint'), onclick: () => openFinished(song.song_id) }, t('lib.finished_song')),
+        hasExternal() ? el('button', { type: 'button', class: 'btn small', onclick: () => moveDialog(song) }, t(song.external ? 'ext.move_in' : 'ext.move_out')) : null,
         el('button', { type: 'button', class: 'btn small', onclick: () => rename(song) }, t('common.rename')),
         el('button', { type: 'button', class: 'btn small danger', onclick: () => remove(song) }, t('common.delete')))),
     el('div', { class: 'lib-hero-meta' }, ...metaPills),

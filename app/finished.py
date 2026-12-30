@@ -518,9 +518,17 @@ class FinishedSync:
 
     def _run(self) -> dict[str, Any]:
         try:
+            if self.ctx.move.active or not self.ctx.libraries.status()["connected"]:
+                self.last = {"skipped": True}      # asked for again when the library is back / moved
+                return self.last
             cfg = self.ctx.settings()
             from .settings import effective_language
-            self.last = sync(Path(cfg["library_dir"]), effective_language(cfg), self.ctx.paths.tmp)
+            main, *others = self.ctx.libraries.roots()
+            self.last = sync(main, effective_language(cfg), self.ctx.paths.tmp)
+            for root in others:        # each library has its own folder of finished files
+                more = sync(root, effective_language(cfg), self.ctx.paths.tmp)
+                self.last["errors"] = [*(self.last.get("errors") or []), *(more.get("errors") or [])]
+            self.ctx.libraries.remember_counts()
             if self.last.get("errors"):
                 log.warning("finished folder: %s", "; ".join(self.last["errors"][:5]))
         except Exception as exc:  # noqa: BLE001 - never let this break the app

@@ -95,7 +95,7 @@ def audio_shift_block(ctx: Context, song_id: str, song_dir: Path, song: dict) ->
     for entry in song_dir.iterdir():
         if entry.name not in SHIFT_KEEP and _has_content(entry):
             return "shift_processed"
-    if song_recording_dirs(ctx.library().root, song_id):
+    if song_recording_dirs(ctx.library().root_of(song_id), song_id):
         return "shift_processed"
     return None
 
@@ -350,8 +350,9 @@ def router(ctx: Context) -> APIRouter:
             return err("song_busy", 409)
         try:
             lib = ctx.library()
+            root = lib.root_of(song_id)
             lib.delete(song_id)
-            removed = delete_song_recordings(lib.root, song_id)
+            removed = delete_song_recordings(root, song_id)
             return {"ok": True, "recordings_deleted": removed}
         except LibraryError as exc:
             return err(exc.code, exc.status)
@@ -628,8 +629,9 @@ def router(ctx: Context) -> APIRouter:
         lib, song, e = song_or_err(song_id)
         if e:
             return e
-        recs = storage.recordings_index(lib.root).get(video_id_for(song_id), [])
-        return {**storage.song_usage(lib.song_dir(song_id), recs), "disk": storage.disk(lib.root)}
+        root = lib.root_of(song_id)
+        recs = storage.recordings_index(root).get(video_id_for(song_id), [])
+        return {**storage.song_usage(lib.song_dir(song_id), recs), "disk": storage.disk(root)}
 
     @r.get("/api/storage")
     def library_storage():
@@ -641,12 +643,14 @@ def router(ctx: Context) -> APIRouter:
             songs = lib.list()
         except LibraryError as exc:
             return err(exc.code, exc.status)
-        recs = storage.recordings_index(lib.root)
+        recs = {root: storage.recordings_index(root) for root in ctx.libraries.roots()}
         sizes = {}
         for s in songs:
             sid = s["song_id"]
-            sizes[sid] = storage.song_usage(lib.song_dir(sid), recs.get(video_id_for(sid), []))["total"]
-        return {"songs": sizes, "total": sum(sizes.values()), "disk": storage.disk(lib.root)}
+            takes = recs.get(lib.root_of(sid), {}).get(video_id_for(sid), [])
+            sizes[sid] = storage.song_usage(lib.song_dir(sid), takes)["total"]
+        disks = {e["id"]: storage.disk(Path(e["path"])) for e in ctx.libraries.status()["externals"] if e["connected"]}
+        return {"songs": sizes, "total": sum(sizes.values()), "disk": storage.disk(lib.root), "external_disks": disks}
 
     @r.get("/api/songs/{song_id}/stems")
     def list_stems(song_id: str):
