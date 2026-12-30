@@ -49,9 +49,14 @@ def test_the_oldest_songs_come_with_their_takes(client, drive, tmp_path, capsys)
     stages = {s["song_id"]: s["stages"]["sing"] for s in client.get("/api/songs").json()["songs"]}
     assert stages == {a: True, b: True}
     tok = {"X-Karaoke-Token": client.get("/sr/session").json()["token"]}
+    left = Path(ext["path"]) / "songs" / a / "sing" / f"{tool.old_video_id(a)}_0_v1"      # one copied by hand is not listed
+    left.mkdir()
+    (left / "reference.json").write_text(json.dumps({"title": "x", "stems": {}}))
     lib = client.get("/sr/library", headers=tok).json()["songs"]
     assert {r["id"] for r in lib} == {f"{video_id_for(s)}_0_v1" for s in (a, b)}
     assert {p: p.read_bytes() for p in old.root.rglob("*") if p.is_file()} == before
+    (left / "reference.json").unlink()
+    left.rmdir()
     assert tool.main([*args, "--apply"]) == 0 and "0 songs to copy" in capsys.readouterr().out
     # a song that is there gets the takes and boundaries it lacks, and keeps what it has
     old_key, key = f"{tool.old_video_id(a)}_0_v1", f"{video_id_for(a)}_0_v1"

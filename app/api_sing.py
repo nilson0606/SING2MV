@@ -420,7 +420,7 @@ def router(ctx: Context) -> APIRouter:
                 if not d.is_dir() or not CACHE_RE.match(d.name):
                     continue
                 p = parse_cache_key(d.name)
-                if not p:
+                if not p or p["videoId"] != vid:     # made by SIGN2MV under its own song code: cannot be loaded
                     continue
                 ref_file = d / "reference.json"
                 seen_files.add(str(ref_file))
