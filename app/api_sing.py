@@ -38,6 +38,7 @@ from .settings import replace_json
 
 from . import stems as stems_mod
 from .context import Context
+from .scores import ScoreBook
 from .sing_live import LivePitch
 
 TOKEN = secrets.token_hex(32)
@@ -451,6 +452,41 @@ def router(ctx: Context) -> APIRouter:
                 ref_meta_cache.pop(k, None)
         rows.sort(key=lambda x: x["savedAt"], reverse=True)
         return {"songs": rows}
+
+    def score_book() -> ScoreBook:
+        return ScoreBook(ctx.library(), video_id_for)
+
+    @r.get("/sr/scores")
+    def scores_list(request: Request):
+        if not auth(request):
+            return json_err(403, "Session token required")
+        return {"scores": score_book().all()}
+
+    @r.post("/sr/scores")
+    async def scores_add(request: Request):
+        if not auth(request):
+            return json_err(403, "Session token required")
+        try:
+            rows = (await read_json_body(request, 1024 * 1024)).get("scores")
+            if not isinstance(rows, list):
+                raise ValueError("scores")
+            return {"saved": await run_in_threadpool(score_book().add, rows)}
+        except ValueError:
+            return json_err(400, "演唱紀錄無效。")
+        except OSError as exc:
+            return json_err(500, str(exc))
+
+    @r.post("/sr/scores/delete")
+    async def scores_delete(request: Request):
+        if not auth(request):
+            return json_err(403, "Session token required")
+        try:
+            ids = (await read_json_body(request, 4 * 1024 * 1024)).get("ids")
+            return {"deleted": await run_in_threadpool(score_book().delete, {str(i) for i in ids or []})}
+        except ValueError:
+            return json_err(400, "演唱紀錄無效。")
+        except OSError as exc:
+            return json_err(500, str(exc))
 
     # The boundaries of segment recording, kept with the song so that they go where it goes (another computer, an
     # external drive). This file is the only copy. `base` is the savedAt the page last saw: a page that works on an

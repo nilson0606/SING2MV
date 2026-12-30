@@ -13,6 +13,10 @@ SIGN2MV kept the boundaries of segment recording in the browser. --segments FILE
 {"<cacheId>": <draft>, ...} (the values of its localStorage keys karaoke.segment-draft.v1.<cacheId>) and saves them
 with the songs. --complete also gives songs that are already there the takes and boundaries they do not have;
 nothing that is there is changed.
+
+--scores FILE ([{"title", "score"}, ...], the value of karaoke.scores.v1) and --lyrics FILE ({"<project>": text, ...},
+the values of sing2mv.mv.lyricsDraft.<project>) add the singing scores and the unfinished MV lyrics to songs that are in
+the target library. Others are left out and counted, so the same files can be used again after more songs are copied.
 """
 from __future__ import annotations
 
@@ -30,6 +34,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.api_sing import video_id_for  # noqa: E402
 from app.library import Library  # noqa: E402
 from app.library_drive import MOVING, SongMove  # noqa: E402
+from app.mvstudio.core import LYRICS_DRAFT, SLUG_RE  # noqa: E402
+from app.scores import ScoreBook  # noqa: E402
 from app.sing_archive import ID  # noqa: E402
 
 
@@ -110,6 +116,25 @@ def save_segments(song_id: str, song_dir: Path, target: Path, drafts: dict[str, 
     return n
 
 
+def save_browser_data(target: Path, scores: list[Any], lyrics: dict[str, str]) -> None:
+    lib = Library(target)
+    rows = [{"id": f"sign2mv-{i}-{r.get('score')}-{r.get('title')}", "at": i + 1, "title": r.get("title"), "score": r.get("score")}
+            for i, r in enumerate(scores)]
+    placed = ScoreBook(lib, video_id_for).add(rows, loose=False)
+    done = there = 0
+    for slug, text in lyrics.items():
+        sid, _, name = slug.partition("_")
+        d = target / "songs" / sid / "mv" / name
+        if not text.strip() or not name or not SLUG_RE.match(slug) or not (d / "project.json").is_file():
+            continue
+        if (d / LYRICS_DRAFT).exists():
+            there += 1
+            continue
+        (d / LYRICS_DRAFT).write_bytes(text.encode("utf-8"))
+        done += 1
+    print(f"scores: {placed} of {len(scores)} belong to songs here; unfinished lyrics: {done} of {len(lyrics)} added, {there} already there")
+
+
 def copy(song: dict[str, Any], target: Path, drafts: dict[str, Any] | None = None) -> int:
     stage = target / MOVING / song["id"]
     if stage.exists():
@@ -140,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--oldest", type=int, help="only the N songs that were added first")
     ap.add_argument("--song", action="append", help="only this song id (can be repeated)")
     ap.add_argument("--segments", type=Path, help="JSON file with the boundaries SIGN2MV kept in the browser")
+    ap.add_argument("--scores", type=Path, help="JSON file with the scores SIGN2MV kept in the browser")
+    ap.add_argument("--lyrics", type=Path, help="JSON file with the unfinished MV lyrics SIGN2MV kept in the browser")
     ap.add_argument("--complete", action="store_true", help="also add missing takes and boundaries to songs already there")
     ap.add_argument("--apply", action="store_true")
     a = ap.parse_args(argv)
@@ -184,6 +211,9 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # noqa: BLE001 - go on with the other songs
             failed += 1
             print(f"[{i}/{len(todo)}] FAILED {s['title']}: {exc}", flush=True)
+    if a.scores or a.lyrics:
+        save_browser_data(a.target, *(json.loads(f.read_text(encoding="utf-8")) if f else empty
+                                      for f, empty in ((a.scores, []), (a.lyrics, {}))))
     return 1 if failed else 0
 
 

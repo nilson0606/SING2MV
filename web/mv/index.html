@@ -3098,7 +3098,7 @@
       if (data.status === 'ok') {
         selectedProjectSlugs.clear();
         if (data.deleted.includes(currentSlug)) { clearTimeout(autoSaveTimer); autoSaveTimer = null; }
-        data.deleted.forEach(s => { try { localStorage.removeItem('sing2mv.mv.lyricsDraft.' + s); } catch (e) {} });
+        data.deleted.forEach(s => lyricsDraftWaiting.delete(s));
         const busy = data.busy || [];
         if (busy.length) showToast(`⚠️ 已刪除 ${data.deleted.length} 個專案。有 ${busy.length} 個還在工作（輸出、AI 繪圖或辨識），沒有刪：${busy.join(', ')}`, true);
         else showToast(`🗑️ 已刪除 ${data.deleted.length} 個專案：${data.deleted.join(', ')}`);
@@ -4139,20 +4139,70 @@
       document.getElementById('inpPasteLyrics').value = lines.join('\n');
     }
 
-    // 貼上、還沒對齊的歌詞先記在瀏覽器裡，重新整理或換專案回來都還在；對齊完成或按「清空」就丟掉
-    const lyricsDraftKey = () => 'sing2mv.mv.lyricsDraft.' + currentSlug;
-    function keepLyricsDraft() {
-      try { localStorage.setItem(lyricsDraftKey(), document.getElementById('inpPasteLyrics').value); } catch (e) {}
+    // 貼上、還沒對齊的歌詞存在專案資料夾（lyrics-draft.txt），跟著歌走；對齊完成或按「清空」就丟掉
+    const lyricsDraftWaiting = new Map();       // 專案 → 還沒寫進檔案的內容
+    let lyricsDraftTimer = null, lyricsDraftSending = null, lyricsDraftEdits = 0;
+    const lyricsDraftUrl = slug => `/api/mv/project/${encodeURIComponent(slug)}/lyrics_draft`;
+    const postLyricsDraft = (slug, text, keepalive = false) => fetch(lyricsDraftUrl(slug), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }), keepalive });
+    function queueLyricsDraft(slug, text, delay) {
+      if (!slug) return;
+      lyricsDraftEdits++;
+      lyricsDraftWaiting.set(slug, text);
+      clearTimeout(lyricsDraftTimer);
+      lyricsDraftTimer = setTimeout(sendLyricsDrafts, delay);
     }
-    function dropLyricsDraft() {
-      try { localStorage.removeItem(lyricsDraftKey()); } catch (e) {}
+    function sendLyricsDrafts() {
+      lyricsDraftSending ??= (async () => {
+        for (const [slug, text] of [...lyricsDraftWaiting]) {
+          let status = 0;
+          try { status = (await postLyricsDraft(slug, text)).status; } catch (e) {}
+          if (status !== 200 && status !== 404) {            // 404：專案已刪除
+            clearTimeout(lyricsDraftTimer);
+            lyricsDraftTimer = setTimeout(sendLyricsDrafts, 5000);
+            continue;
+          }
+          if (lyricsDraftWaiting.get(slug) === text) lyricsDraftWaiting.delete(slug);
+        }
+      })().finally(() => { lyricsDraftSending = null; });
+      return lyricsDraftSending;
     }
-    function restoreLyricsDraft() {
+    window.addEventListener('pagehide', () => {
+      for (const [slug, text] of lyricsDraftWaiting) try { postLyricsDraft(slug, text, true).catch(() => {}); } catch (e) {}
+    });
+    function keepLyricsDraft() { queueLyricsDraft(currentSlug, document.getElementById('inpPasteLyrics').value, 400); }
+    function dropLyricsDraft(slug = currentSlug) { queueLyricsDraft(slug, '', 0); }
+    // 以前記在瀏覽器裡的草稿：搬進各專案的資料夾一次，搬好才從瀏覽器拿掉（專案的硬碟沒接時先留著）
+    const lyricsDraftsMoved = (async () => {
+      const prefix = 'sing2mv.mv.lyricsDraft.', names = Object.keys(localStorage).filter(k => k.startsWith(prefix));
+      for (const name of names) {
+        try {
+          const slug = name.slice(prefix.length), text = localStorage.getItem(name) || '';
+          if (text.trim()) {
+            const res = await fetch(lyricsDraftUrl(slug));
+            if (!res.ok) continue;
+            if (!(await res.json()).text && !(await postLyricsDraft(slug, text)).ok) continue;
+          }
+          localStorage.removeItem(name);
+        } catch (e) {}
+      }
+    })();
+    async function restoreLyricsDraft() {
       if (currentProject.director_plan) return;
-      const box = document.getElementById('inpPasteLyrics');
+      const box = document.getElementById('inpPasteLyrics'), slug = currentSlug, shown = box.value;
       let draft = '';
-      try { draft = localStorage.getItem(lyricsDraftKey()) || ''; } catch (e) {}
-      if (!draft.trim() || draft.trim() === box.value.trim()) { dropLyricsDraft(); return; }
+      try {
+        await lyricsDraftsMoved;
+        const edits = lyricsDraftEdits;
+        if (lyricsDraftWaiting.has(slug)) draft = lyricsDraftWaiting.get(slug);
+        else {
+          const res = await fetch(lyricsDraftUrl(slug));
+          if (res.ok) draft = (await res.json()).text || '';
+        }
+        if (edits !== lyricsDraftEdits) return;
+      } catch (e) { return; }
+      if (slug !== currentSlug || box.value !== shown || !draft.trim()) return;      // 讀取時換了專案或已開始打字
+      if (draft.trim() === shown.trim()) { dropLyricsDraft(slug); return; }
       box.value = draft;
       setInlineStatus('step3StatusBox', 'warn', '📝 框裡是上次貼上、還沒對齊的歌詞。不要的話按「📋 純歌詞」換回目前時間軸的歌詞。');
     }
@@ -4486,7 +4536,7 @@
         if (alignSlug !== currentSlug) {       // 對齊時換到別的專案：結果已存在原本的專案，不動現在這個
           const done = res.ok && data && data.status === 'ok';
           stopProgressPolling(done ? '✔ 另一個專案的對齊完成' : '⚠️ 另一個專案的對齊沒有完成', done ? '切回那個專案就會看到' : ((data && data.detail) || ''), !!done);
-          if (done) try { localStorage.removeItem('sing2mv.mv.lyricsDraft.' + alignSlug); } catch (e) {}
+          if (done) dropLyricsDraft(alignSlug);
           return false;
         }
         if (res.ok && data && data.status === 'ok') {

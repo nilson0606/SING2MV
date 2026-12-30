@@ -277,6 +277,9 @@ def in_library(path: Path) -> bool:
     return any(path.is_relative_to((root / "songs").resolve()) for root in library_roots())
 
 
+LYRICS_DRAFT = "lyrics-draft.txt"      # in the project's folder: pasted lyrics that are not aligned yet
+
+
 def project_dir(slug: str) -> str:
     sid, name = parse_slug(slug)
     return str(song_dir(sid) / "mv" / name)

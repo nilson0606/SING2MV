@@ -75,5 +75,15 @@ def test_the_oldest_songs_come_with_their_takes(client, drive, tmp_path, capsys)
     got = client.get(f"/sr/library/{key}/segments", headers=tok).json()["draft"]
     assert got["key"] == key and [p["takeId"] for p in got["parts"]] == [ra, None]
     assert all(p.read_bytes() == data for p, data in was.items()) and song.is_dir()
+    # scores and unfinished lyrics of the old browser: only those of songs that are here, and only once
+    (song / "mv" / "p1").mkdir(parents=True)
+    (song / "mv" / "p1" / "project.json").write_text("{}")
+    (tmp_path / "scores.json").write_text(json.dumps([{"title": "第一 · 降 2 Key", "score": 81}, {"title": "別的歌", "score": 50}]))
+    (tmp_path / "lyrics.json").write_text(json.dumps({f"{a}_p1": "詞\n二", "other_p1": "x"}))
+    for _ in range(2):
+        assert tool.main([*args, "--apply", "--scores", str(tmp_path / "scores.json"), "--lyrics", str(tmp_path / "lyrics.json")]) == 0
+    assert "scores: 1 of 2" in capsys.readouterr().out
+    assert [(s["songId"], s["score"]) for s in client.get("/sr/scores", headers=tok).json()["scores"]] == [(a, 81)]
+    assert client.get(f"/api/mv/project/{a}_p1/lyrics_draft").json()["text"] == "詞\n二"
     assert tool.main(more) == 0 and "0 songs to copy" not in capsys.readouterr().out
     assert not list(Path(ext["path"]).rglob(f"*{tool.old_video_id(a)}*"))
