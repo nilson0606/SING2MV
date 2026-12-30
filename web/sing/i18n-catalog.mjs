@@ -324,6 +324,7 @@ export const messages = {
   "播放／暫停影片": "Play / Pause video",
   "在此分段": "Split here",
   "復原分界": "Undo split",
+  "已讀取跟著歌曲保存的分段。": "Loaded the segments saved with the song.",
   "找回以前的分段": "Bring back the earlier segments",
   "尚未選定歌曲": "No song selected",
   "演唱時帶唱": "Guide vocals while singing",

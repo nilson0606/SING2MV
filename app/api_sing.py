@@ -452,6 +452,43 @@ def router(ctx: Context) -> APIRouter:
         rows.sort(key=lambda x: x["savedAt"], reverse=True)
         return {"songs": rows}
 
+    # The boundaries of segment recording, kept with the song so that they go where it goes (another computer, an
+    # external drive). The page works on its own copy in the browser and sends every change here.
+    def segments_file(cache_id: str) -> Path | None:
+        found = ref_dir(cache_id)
+        return found[0].parent / ".segments" / f"{cache_id}.json" if found else None
+
+    @r.get("/sr/library/{cache_id}/segments")
+    def library_segments(cache_id: str, request: Request):
+        if not auth(request):
+            return json_err(403, "Session token required")
+        f = segments_file(cache_id)
+        if f is None:
+            return json_err(400, "無效的本機歌曲。")
+        try:
+            draft = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            draft = None
+        return {"draft": draft if isinstance(draft, dict) else None}
+
+    @r.post("/sr/library/{cache_id}/segments")
+    async def library_save_segments(cache_id: str, request: Request):
+        if not auth(request):
+            return json_err(403, "Session token required")
+        f = segments_file(cache_id)
+        if f is None:
+            return json_err(400, "無效的本機歌曲。")
+        try:
+            draft = await read_json_body(request, 4 * 1024 * 1024)
+        except ValueError:
+            return json_err(400, "分段草稿格式無效。")
+        parts = draft.get("parts")
+        if draft.get("version") != 1 or draft.get("key") != cache_id or not isinstance(parts, list) or not parts:
+            return json_err(400, "分段草稿格式無效。")
+        f.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write(f, json.dumps(draft, ensure_ascii=False).encode("utf-8"))
+        return {"saved": True}
+
     @r.get("/sr/library/{cache_id}/{asset}")
     def library_asset(cache_id: str, asset: str, request: Request):
         if not auth(request):

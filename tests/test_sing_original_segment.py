@@ -52,3 +52,21 @@ def test_library_original_asset_endpoint(client):
 
     r_key = client.get(f"/sr/library/{key_id}/original", headers=h)
     assert r_key.status_code == 404 and "Key" in r_key.json()["error"]
+
+
+def test_segment_boundaries_are_kept_with_the_song(client):
+    vid, full_id, clip_id, key_id, *_ = _make_song_with_refs(client)
+    h = {"X-Karaoke-Token": client.get("/sr/session").json()["token"]}
+    url = f"/sr/library/{full_id}/segments"
+    assert client.get(url).status_code == 403
+    assert client.get(url, headers=h).json() == {"draft": None}
+    draft = {"version": 1, "key": full_id, "duration": 90, "parts": [{"id": "a", "name": "副歌", "start": 0, "end": 90}], "savedAt": 5}
+    assert client.post(url, headers=h, json=draft).json() == {"saved": True}
+    assert client.get(url, headers=h).json() == {"draft": draft}
+    assert client.get(f"/sr/library/{key_id}/segments", headers=h).json() == {"draft": None}     # each key has its own
+    assert client.post(url, headers=h, json={**draft, "key": key_id}).status_code == 400
+    assert client.post(url, headers=h, json={"version": 1, "key": full_id, "parts": []}).status_code == 400
+    lib = client.app.state.ctx.library()
+    sid = lib.list()[0]["song_id"]
+    assert (lib.song_dir(sid) / "sing" / ".segments" / f"{full_id}.json").is_file()              # goes where the song goes
+    assert {r["id"] for r in client.get("/sr/library", headers=h).json()["songs"]} == {full_id, clip_id, key_id}

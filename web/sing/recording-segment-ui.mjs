@@ -12,7 +12,7 @@ const DELAY_KEY='sing2mv.segment-delay.v1';
 export function createSegmentRecording(options) {
   const $=id=>document.getElementById('segment-'+id),store=options.recording.store;
   const sectionHome=document.createComment('segment controls home');$('section').before(sectionHome);
-  let enabled=false,draft=null,key=null,rows=[],selected=0,boundary=1,history=[],savedText=null,fresh=false,recovered=null,partOptionsKey=null,boundaryOptionsKey=null;
+  let enabled=false,draft=null,key=null,rows=[],selected=0,boundary=1,history=[],savedText=null,fresh=false,recovered=null,synced=false,saving=Promise.resolve(),partOptionsKey=null,boundaryOptionsKey=null;
   let work=false,capture=null,serial=0,loading=0,ending=Promise.resolve(),loop=false,previewEnd=null,audioEnd=null,trial=null,trialURL=null,conflict=false;
   let takeURL=null,takeRequest=0,takeLoading=false,takeSourceId=null,takeMode='mix';
   const takeModeIds=['take-mode-selected'];
@@ -54,6 +54,35 @@ export function createSegmentRecording(options) {
     if(!draft)return;
     if(conflict||localStorage.getItem(storageKey())!==savedText){conflict=true;throw Error('另一分頁已更新這份草稿，請重新整理頁面後繼續；錄音仍保留。');}
     validateSegmentDraft(draft);const text=JSON.stringify({...draft,undoHistory,savedAt:Date.now()});localStorage.setItem(storageKey(),text);savedText=text;
+    if(synced)saveWithSong(key,text);
+  }
+  // The song keeps a copy of the draft, so the boundaries go with it to another computer or drive. The browser's copy
+  // stays the one the page works on; a copy that could not be saved is sent again with the next change or opening.
+  const songDraft=id=>'/library/'+encodeURIComponent(id)+'/segments';
+  function saveWithSong(id,text){saving=saving.then(()=>store.request(songDraft(id),{method:'POST',body:new Blob([text])})).catch(()=>{});}
+  async function syncWithSong(request,id){
+    let kept;
+    try{kept=(await (await store.request(songDraft(id))).json()).draft;}catch{return;}
+    if(request!==loading||id!==key||!draft||conflict||busy())return;
+    const mine=savedText?JSON.parse(savedText).savedAt||0:0;
+    if(kept&&(fresh||(kept.savedAt||0)>mine))try{
+      const {undoHistory,savedAt,...stored}=kept;
+      const next=normalizeSegmentNames(validateSegmentDraft(stored));next.baseId=null;
+      if(next.key!==id||Math.abs(next.duration-draft.duration)>.01)throw Error('分段草稿格式無效。');
+      const text=JSON.stringify(kept);localStorage.setItem(storageKey(),text);savedText=text;
+      draft=next;history=readHistory(undoHistory);selected=0;boundary=defaultBoundaryFor(0);fresh=false;synced=true;
+      invalidate();status('已讀取跟著歌曲保存的分段。');return;
+    }catch{}
+    synced=true;if(savedText&&(!kept||(kept.savedAt||0)!==mine))saveWithSong(id,savedText);
+  }
+  // Invalid history must not prevent loading the saved draft.
+  function readHistory(undoHistory){
+    try{return Array.isArray(undoHistory)?undoHistory.slice(-40).map(item=>{
+      const {undoHistory:ignored,...snapshot}=item;validateSegmentDraft(snapshot);
+      snapshot.baseId=null;
+      if(snapshot.key!==key||Math.abs(snapshot.duration-draft.duration)>.01)throw Error('復原紀錄歌曲不同。');
+      return normalizeSegmentNames(snapshot);
+    }):[];}catch{return [];}
   }
   function invalidate(){
     clearTakePreview();
@@ -186,7 +215,7 @@ export function createSegmentRecording(options) {
     finally{work=false;render();options.changed();}
   }
   function change(fn){
-    if(busy()||!draft)return;const old=structuredClone(draft);
+    if(busy()||!draft)return;const old=structuredClone(draft);fresh=false;
     try{fn();if(JSON.stringify(draft)===JSON.stringify(old)){render();return;}const nextHistory=[...history,old].slice(-40);persist(nextHistory);history=nextHistory;invalidate();render();status('分界與版本選擇已保存。原始錄音保留。');}
     catch(e){draft=old;render();status(e.message);}
   }
@@ -304,6 +333,7 @@ export function createSegmentRecording(options) {
     $('loop').setAttribute('aria-pressed',String(loop));$('loop').textContent=loop?'停止循環練唱':'循環練唱本段';$('record').disabled=!!capture||conflict||!ref||(guideMode!=='original'&&!ref.hasPreview);
   }
   async function refresh(){const request=++loading,currentKey=key,list=await store.list();if(request!==loading||currentKey!==key)return;rows=list;
+    if(!synced){await syncWithSong(request,currentKey);if(request!==loading||currentKey!==key)return;}
     const plan=fresh&&!busy()&&!conflict?recoverSegmentDraft(rows,draft):null;fresh=false;
     if(plan)recover(plan);else render();
   }
@@ -332,7 +362,7 @@ export function createSegmentRecording(options) {
     const ref=reference(),next=ref?.cacheId||null;if(next===key){render();return;}
     serial++;loading++;enabled=false;loop=false;previewEnd=null;invalidate();key=next;draft=null;rows=[];history=[];selected=0;boundary=1;partOptionsKey=null;boundaryOptionsKey=null;conflict=false;clearResult('');
     if(next){try{
-      savedText=localStorage.getItem(storageKey());fresh=!savedText;
+      savedText=localStorage.getItem(storageKey());fresh=!savedText;synced=false;
       const {undoHistory=[],savedAt:ignoredSavedAt,...stored}=savedText?JSON.parse(savedText):segmentDraft(ref);
       draft=normalizeSegmentNames(validateSegmentDraft(stored));
       // The full-song base workflow is retired; keep recordings and explicit per-part choices.
@@ -340,13 +370,7 @@ export function createSegmentRecording(options) {
       if(draft.key!==next||Math.abs(draft.duration-ref.duration)>.01)throw Error('歌曲範圍與草稿不同，請載入原先版本。');
       try{selected=Math.max(0,draft.parts.findIndex(p=>p.id===localStorage.getItem(selectionKey())));}catch{}
       boundary=defaultBoundaryFor(selected);
-      // Old drafts have no history. Invalid history must not prevent loading the saved draft.
-      try{history=Array.isArray(undoHistory)?undoHistory.slice(-40).map(item=>{
-        const {undoHistory:ignored,...snapshot}=item;validateSegmentDraft(snapshot);
-        snapshot.baseId=null;
-        if(snapshot.key!==next||Math.abs(snapshot.duration-draft.duration)>.01)throw Error('復原紀錄歌曲不同。');
-        return normalizeSegmentNames(snapshot);
-      }):[];}catch{history=[];}
+      history=readHistory(undoHistory);   // old drafts have none
       let inherited=null;
       if(!savedText)try{
         const from=siblingBoundaries(ref);
