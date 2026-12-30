@@ -197,7 +197,7 @@ export class RecordingStore {
     });
   }
   async archiveCompleted(meta){
-    if(meta.complete&&meta.bytes){try{const info=await this.info(),stored=await this.move(meta,info);if(stored){Object.assign(meta,stored);this.diskRows=[stored,...this.diskRows.filter(r=>r.id!==meta.id)];}this.status('已保存至 '+info.path+'。');}catch(error){this.status('暫存在此瀏覽器，尚未搬存：'+error.message);}}
+    if(meta.complete&&meta.bytes){try{const info=await this.info(),stored=await this.move(meta,info);if(stored){Object.assign(meta,stored);this.diskRows=[stored,...this.diskRows.filter(r=>r.id!==meta.id)];}this.status('已保存至 '+(stored?._archiveRoot||info.path)+'。');}catch(error){this.status('暫存在此瀏覽器，尚未搬存：'+error.message);}}
   }
   saveRemix(meta,mix,voice){
     return this.serial(async()=>{
@@ -223,7 +223,9 @@ export class RecordingStore {
       if(!records.has(row.id))records.set(row.id,row);
     }
     this.diskRows=[...records.values()].filter(r=>r._archiveRoot);
-    this.status(`錄音位置：${info.path}。${moved?'已搬存 '+moved+' 筆，瀏覽器舊副本已清除。':''}${errors.length?'部分錄音仍留在瀏覽器：'+errors[0]:''}`);
+    // a song on an external drive keeps its takes there, so there can be more than one folder
+    const places=[...new Set([info.path,...this.diskRows.map(r=>r._archiveRoot)])].join('、');
+    this.status(`錄音位置：${places}。${moved?'已搬存 '+moved+' 筆，瀏覽器舊副本已清除。':''}${errors.length?'部分錄音仍留在瀏覽器：'+errors[0]:''}`);
     return [...records.values()].sort((a,b)=>b.created-a.created);
     });
     this.listRequest=request;

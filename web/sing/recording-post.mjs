@@ -343,6 +343,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     $('post-delay').value=selected?.postResult?.delayMs??selected?.post?.offsetMs??0;
     $('remix-delay').value=$('post-delay').value;
     $('post-info').textContent=selected?(selected.post&&selected.rawBytes?'已保存乾淨歌聲、播放位置與當次基準，可重評／重合成。':'此錄音未保存後處理來源，可轉 MP3 下載。'): '請先保存一段演唱錄音。';
+    $('post-location').textContent=selected?._archiveRoot?`這筆錄音存放在：${selected._archiveRoot}`:'';
     stagePlayer.reset(selected);if(!preserveComparison)packageMenu.reset(selected);
     audition?.reset(selected,{preserve:preserveComparison});
     showScore();controls();

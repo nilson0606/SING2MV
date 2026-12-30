@@ -2746,6 +2746,11 @@ export const templates = [
     ]
   ],
   [
+    "這筆錄音存放在：{0}",
+    "This recording is stored in: {0}",
+    []
+  ],
+  [
     "錄音位置：{0}。{1}{2}",
     "Recording location: {0}. {1}{2}",
     [
