@@ -42,6 +42,49 @@ export function validateSegmentDraft(draft) {
   originalVocalRanges(draft.originalVocalRanges,draft.duration);
   return draft;
 }
+// The boundaries are kept in the browser only, the takes in the library. When the draft is gone (another browser,
+// a cleared one, a library that came from another install) the takes belong to parts the draft does not have.
+// Returns the boundaries that show the most of these takes, or null when none shows more than `draft` does: those of
+// a segment mix (it keeps the whole draft; the newest first), or put together from the takes themselves.
+export const segmentTakesOf=(rows,key)=>rows.filter(r=>r.complete&&r.rawBytes&&r.segmentTake&&!r.segmentComposition&&r.post?.reference?.cacheId===key);
+export function recoverSegmentDraft(rows,draft) {
+  const takes=segmentTakesOf(rows,draft.key).sort((a,b)=>b.created-a.created),ids=new Set(rows.map(r=>r.id));
+  const shown=plan=>{const parts=new Set(plan.parts.map(p=>p.id));return takes.filter(r=>parts.has(r.segmentTake.partId)).length;};
+  let best=null,most=shown(draft);
+  const offer=plan=>{const n=shown(plan);if(n>most){best=plan;most=n;}};
+  const mixes=rows.filter(r=>r.segmentComposition?.draft?.key===draft.key).sort((a,b)=>b.created-a.created);
+  for(const row of mixes){
+    try{
+      const plan=structuredClone(row.segmentComposition.draft);validateSegmentDraft(plan);
+      if(Math.abs(plan.duration-draft.duration)>.01)continue;
+      plan.baseId=null;for(const p of plan.parts)if(!isOriginalSegmentSource(p.takeId)&&!ids.has(p.takeId))p.takeId=null;
+      offer(normalizeSegmentNames(plan));
+    }catch{}
+  }
+  const kept=[];
+  for(const {id,segmentTake:t} of takes){
+    if(typeof t.partId!=='string'||!(t.start>=0)||!(t.end-t.start>=.1)||t.end>draft.duration+.01||kept.some(p=>p.id===t.partId||(t.start<p.end-.001&&t.end>p.start+.001)))continue;
+    kept.push({id:t.partId,name:String(t.name||'').slice(0,80),start:t.start,end:Math.min(t.end,draft.duration),takeId:id});
+  }
+  kept.sort((a,b)=>a.start-b.start);
+  const parts=[];let end=0;
+  for(const p of [...kept,{start:draft.duration}]){
+    if(p.start-end>=.1)parts.push({id:crypto.randomUUID(),name:'第 1 段',start:end,end:p.start,takeId:null});
+    else if(parts.length)parts.at(-1).end=p.start;
+    else p.start=0;
+    if(p.id){parts.push(p);end=p.end;}
+  }
+  try{
+    offer(normalizeSegmentNames(validateSegmentDraft({version:1,key:draft.key,duration:draft.duration,baseId:null,parts})));
+  }catch{}
+  return best;
+}
+// A take recorded with other boundaries is offered in the parts it mostly covers, or mostly lies in; every take
+// has at least one such part.
+export function coversSegment(take,part) {
+  const overlap=Math.min(take.end,part.end)-Math.max(take.start,part.start);
+  return overlap>0&&overlap>=Math.min(take.end-take.start,part.end-part.start)/2-.001;
+}
 export function splitSegment(draft,time) {
   validateSegmentDraft(draft);time=Math.round(time*1000)/1000;
   if(draft.parts.length>=200)throw Error('最多保留 200 段。');

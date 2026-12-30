@@ -11,12 +11,12 @@ import { youtubeId, noteOf } from './audio.mjs';
 import { createSingerRecorder } from './recording.mjs';
 import { createSegmentRecording } from './recording-segment-ui.mjs';
 import { createMaskEditor } from './mask-editor.mjs';
-import { ScoringTake, validateReference, savedResult, pitchDifference, scoringProfile, applyMasks, maskedCells } from './scoring.mjs';
+import { ScoringTake, validateReference, pitchDifference, scoringProfile, applyMasks, maskedCells } from './scoring.mjs';
+import { ScoreHistory } from './score-history.mjs';
 import { createRmvpeScoring, warmRmvpe, analyseRecordingRmvpe, rescoreRecordingRmvpe } from './rmvpe-score.mjs';
 import { referenceForRescore, scoringForRescore } from './recording-process.mjs';
 const $ = id => document.getElementById(id);
 const BASE = '/sr';
-const HISTORY = 'karaoke.scores.v1';
 export async function seekPlayerToStart(player, cancelled = () => false, timeoutMs = 10000) {
   player.pauseVideo();
   const deadline = performance.now() + timeoutMs;
@@ -137,7 +137,7 @@ export function createKaraokeSession(options) {
   function startRmvpe() { if (take && reference) { rmvpe.start(reference, { allowOctave: take.allowOctave, rangeMode: take.rangeMode, difficulty: take.difficulty }, recording.live()); rescoreChanged(); } }
   // [SING2MV] 「重新評分」 next to the original-vocal controls: the last RMVPE-scored take at another
   // delay, without singing again. Each rescore is added to the score history as its own row.
-  let lastTitle = '';
+  let lastTitle = '', lastVideo = null;
   window.sing2mvRecordingLive = () => recording.live();   // the 「測試原唱分數」 vocal is placed on this recording's timeline
   function rescoreChanged() { window.dispatchEvent(new Event('sing2mv-rescore')); }
   window.sing2mvRescore = {
@@ -146,9 +146,8 @@ export function createKaraokeSession(options) {
     run(ms) {
       const r = rmvpe.rescore(ms);
       if (!r || r.score === null) return r;
-      let saved = true;
-      try { localStorage.setItem(HISTORY, JSON.stringify([...historyRows(), savedResult(`${lastTitle} · ${translateMessage('重評')} ${ms} ms`, r.score)].slice(-100))); } catch { saved = false; }
-      renderHistory();
+      const saved = true;     // sent in the background, and again if that fails
+      void scores.add(`${lastTitle} · ${translateMessage('重評')} ${ms} ms`, r.score, lastVideo);
       return { ...r, saved };
     },
     // a saved whole-song recording of the loaded song and key (after a reload, without singing again):
@@ -169,9 +168,7 @@ export function createKaraokeSession(options) {
       }
       const r = rescoreRecordingRmvpe(scoringPost, analysis, ms);
       if (r.score === null) return { ...r, kept };
-      let saved = true;
-      try { localStorage.setItem(HISTORY, JSON.stringify([...historyRows(), savedResult(`${row.title} · ${translateMessage('重評')} ${ms} ms`, r.score)].slice(-100))); } catch { saved = false; }
-      renderHistory();
+      const saved = await scores.add(`${row.title} · ${translateMessage('重評')} ${ms} ms`, r.score, row.videoId);
       return { ...r, saved, kept, difficulty: scoringPost.scoring.difficulty };
     },
   };
@@ -202,9 +199,7 @@ export function createKaraokeSession(options) {
         scoring: { allowOctave: $('pitch-mode').value === 'octave', rangeMode: 'full', difficulty } };
       const r = rescoreRecordingRmvpe(post, { ...analysis, f0 }, ms);
       if (r.score === null) return r;
-      let saved = true;
-      try { localStorage.setItem(HISTORY, JSON.stringify([...historyRows(), savedResult(`${reference.baseTitle || reference.title} · ${translateMessage('AI 翻唱')} ${v.title || v.label || v.id} · ${translateMessage('重評')} ${ms} ms`, r.score)].slice(-100))); } catch { saved = false; }
-      renderHistory();
+      const saved = await scores.add(`${post.reference.baseTitle || post.reference.title} · ${translateMessage('AI 翻唱')} ${v.title || v.label || v.id} · ${translateMessage('重評')} ${ms} ms`, r.score, post.reference.videoId);
       return { ...r, saved, difficulty };
     },
   });
@@ -334,7 +329,7 @@ export function createKaraokeSession(options) {
       const value = await api(picker ? '/library/location/pick' : '/library/location', { method: 'POST', body: JSON.stringify(picker ? {} : { path: entered }) }, picker ? 70000 : 10000);
       renderLocation(value);
       if (value.cancelled) $('library-location-status').textContent = '已取消選擇，歌曲庫位置未變更。';
-      if (value.configured) await refreshLibrary();
+      if (value.configured) { await refreshLibrary(); await loadScores(); }
     } catch (error) { $('library-location-status').textContent = '無法設定歌曲庫：' + error.message; }
     finally { locationBusy = false; controls(); }
   }
@@ -491,14 +486,11 @@ export function createKaraokeSession(options) {
     } catch (error) { $('library-status').textContent = '無法讀取歌曲庫：' + error.message; }
     finally { $('library-refresh').disabled = false; }
   }
-  $('library-refresh').addEventListener('click', refreshLibrary);
-  window.addEventListener('local-tools-ready', refreshLibrary);
-  function historyRows() {
-    try {
-      const values = JSON.parse(localStorage.getItem(HISTORY) || '[]');
-      return Array.isArray(values) ? values.slice(-100).map(x => savedResult(x.title, x.score)) : [];
-    } catch { return []; }
-  }
+  const loadScores = () => scores.load().catch(() => { $('history-status').textContent = '無法讀取分數紀錄，請按歌單的「重新整理」再試。'; });
+  $('library-refresh').addEventListener('click', () => { refreshLibrary(); loadScores(); });
+  window.addEventListener('local-tools-ready', () => { refreshLibrary(); loadScores(); });
+  const scores = new ScoreHistory({request:async(...args)=>{if(!token)await ensureSession();try{return await api(...args);}catch{await ensureSession();return api(...args);}},onChange:()=>renderHistory()});
+  window.addEventListener('beforeunload',event=>{if(scores.pending.length)event.preventDefault();});
   let renderedHistory = [];
   function historySelection() {
     const checks = [...$('score-history').querySelectorAll('input[type=checkbox]')], count = checks.filter(x=>x.checked).length;
@@ -509,27 +501,23 @@ export function createKaraokeSession(options) {
     $('history-select-all').indeterminate = count > 0 && count < checks.length;
   }
   function renderHistory() {
-    const list = $('score-history'); list.replaceChildren();
-    renderedHistory = historyRows();
+    const list = $('score-history');
+    const checked = new Set([...list.querySelectorAll('input:checked')].map(x=>x.value)); list.replaceChildren(); renderedHistory = scores.list();
     if (!renderedHistory.length) { const li = document.createElement('li'); li.textContent = '還沒有演唱紀錄。'; list.append(li); }
-    renderedHistory.map((row,index)=>({...row,index})).reverse().forEach(row => {
+    [...renderedHistory].reverse().forEach(row => {
       const li = document.createElement('li'), label = document.createElement('label'), check = document.createElement('input'), title = document.createElement('span'), score = document.createElement('b');
-      label.className = 'check-option'; check.type = 'checkbox'; check.value = row.index; check.setAttribute('aria-label', `選取 ${row.title} ${row.score} 分`);
+      label.className = 'check-option'; check.type = 'checkbox'; check.value = row.id; check.checked = checked.has(row.id); check.setAttribute('aria-label', `選取 ${row.title} ${row.score} 分`);
       check.addEventListener('change',historySelection); title.dataset.i18nUser=''; title.textContent = row.title; score.textContent = `${row.score} 分`;
       label.append(check,title); li.append(label,score); list.append(li);
     });
     historySelection();
   }
   $('history-select-all').addEventListener('change',()=>{ $('score-history').querySelectorAll('input[type=checkbox]').forEach(check=>{check.checked=$('history-select-all').checked;}); historySelection(); });
-  $('delete-history-selected').addEventListener('click',()=>{
-    try {
-      if (JSON.stringify(historyRows()) !== JSON.stringify(renderedHistory)) { renderHistory(); $('history-status').textContent = '紀錄已在另一個分頁變更，請重新勾選。'; return; }
-      const selected = new Set([...$('score-history').querySelectorAll('input:checked')].map(x=>Number(x.value)));
-      localStorage.setItem(HISTORY,JSON.stringify(renderedHistory.filter((row,index)=>!selected.has(index))));
-      renderHistory(); $('history-status').textContent = `已清除 ${selected.size} 筆分數紀錄；演唱錄音與歌曲仍保留。`;
-    } catch { $('history-status').textContent = '無法清除瀏覽器紀錄。'; }
+  $('delete-history-selected').addEventListener('click',async()=>{
+    const ids=[...$('score-history').querySelectorAll('input:checked')].map(x=>x.value);
+    try { await scores.remove(ids); $('history-status').textContent = `已清除 ${ids.length} 筆分數紀錄；演唱錄音與歌曲仍保留。`; }
+    catch { $('history-status').textContent = '無法清除分數紀錄，請再試一次。'; }
   });
-  window.addEventListener('storage',event=>{if(event.key===HISTORY || event.key===null)renderHistory();});
   // [SING2MV] a failure while scoring must not leave the page in 'finishing' (that disables 「從頭開始唱且評分」)
   async function finish() {
     try { await finishTake(); }
@@ -553,7 +541,7 @@ export function createKaraokeSession(options) {
     if (rmvpe.running()) {
       $('total-score').textContent = '…'; message('正在用 RMVPE 結算最後幾秒…');
       const official = await rmvpe.finish(take);
-      if (official) { result = official; scoredBy = 'RMVPE'; lastTitle = title; }
+      if (official) { result = official; scoredBy = 'RMVPE'; lastTitle = title; lastVideo = reference.videoId; }
     } else rmvpe.cancel();
     $('take-difficulty').textContent = `本輪已結算 · 評分難度：${take.profile.label}`;
     $('take-difficulty').append(` · ${scoredBy}`);
@@ -561,14 +549,14 @@ export function createKaraokeSession(options) {
     $('pitch-score').textContent = String(result.pitch); $('rhythm-score').textContent = String(result.rhythm); $('coverage-score').textContent = String(result.coverage);
     $('result-title').replaceChildren(userText(title));
     let saved = true;
-    if (result.score !== null) { try { localStorage.setItem(HISTORY, JSON.stringify([...historyRows(), savedResult(title, result.score)].slice(-100))); } catch { saved = false; } }
+    if (result.score !== null) saved = await scores.add(title, result.score, reference.videoId);
     options.player()?.pauseVideo?.();
     await options.stopMic();
     take.clear(); take = null; rangeComplete = false;
     $('live-feedback').textContent = '本輪已結束，歌曲已保留'; $('target-note').textContent = '—';
     $('prepare-status').textContent = `已就緒：${reference.title} · 基準已保留，直接按「從頭開始唱且評分」即可再唱。`;
     phase = 'result'; $('mic-start').disabled = false;
-    message(result.score === null ? '這段沒有可評分的原唱人聲（休息或已遮罩），未保存分數。歌曲已保留，可直接重新開始。' : saved ? '已結算，分數紀錄已保存；錄音結果請看錄音狀態。歌曲已保留，可直接按「從頭開始唱且評分」。' : '已結算，但瀏覽器不允許儲存紀錄；分數仍顯示在這裡。');
+    message(result.score === null ? '這段沒有可評分的原唱人聲（休息或已遮罩），未保存分數。歌曲已保留，可直接重新開始。' : saved ? '已結算，分數紀錄已保存；錄音結果請看錄音狀態。歌曲已保留，可直接按「從頭開始唱且評分」。' : '已結算，但分數紀錄還沒存到歌曲資料夾，會自動再試；分數仍顯示在這裡。');
     renderHistory(); controls(); rescoreChanged();
   }
   function renderPreparation(state) {
@@ -744,7 +732,7 @@ export function createKaraokeSession(options) {
     }
   });
   $('finish-song').addEventListener('click', finish);
-  $('clear-history').addEventListener('click', () => { try { localStorage.removeItem(HISTORY); renderHistory(); $('history-status').textContent = '分數紀錄已全部清除；演唱錄音與歌曲仍保留。'; } catch { message('無法清除瀏覽器紀錄。'); } });
+  $('clear-history').addEventListener('click', async () => { try { await scores.remove(scores.list().map(x => x.id)); $('history-status').textContent = '分數紀錄已全部清除；演唱錄音與歌曲仍保留。'; } catch { message('無法清除分數紀錄，請再試一次。'); } });
   function playerState(state) {
     keyPlayback.sync(state);
     if(segmented?.enabled()){
@@ -814,7 +802,7 @@ export function createKaraokeSession(options) {
     if (jobId && token) fetch(BASE + `/jobs/${jobId}`, { method: 'DELETE', headers: { 'X-Karaoke-Token': token }, keepalive: true, credentials: 'omit' }).catch(() => {});
     rmvpe.cancel(); reference = null; take?.clear(); take = null;
   });
-  renderHistory(); controls();
+  renderHistory(); loadScores(); controls();
   return {
     reference: () => displayReference, sample, playerState, stopRecording: error=>{stopGuide();return segmented?.enabled()?segmented.stop(error):recording.stop(error);},
     pauseForCalibration() { if (phase === 'restarting') { stopGuide(); recording.stop(); restartToken++; phase = take ? 'paused' : 'ready'; } options.player()?.pauseVideo?.(); stopPreview(); controls(); },

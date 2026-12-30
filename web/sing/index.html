@@ -172,6 +172,7 @@
           <p class="help">單段試聽與完整試合都先完成混音，再播放音檔。調整音量後會重新混音，完成後接續目前位置播放。滿意後按「存到錄音後處理」，不必重錄。純人聲原檔試聽不套用音量調整。</p>
           </details>
           <details id="segment-versions-panel" open><summary>挑選本段演唱版本</summary>
+          <div id="segment-recover-row" class="button-row" hidden><span id="segment-recover-info" class="help"></span><button id="segment-recover" type="button" class="secondary">找回以前的分段</button></div>
           <label for="segment-take">本段採用的演唱版本</label><select id="segment-take"></select>
           <p id="segment-take-count" class="help" aria-live="polite">只列出本段錄音，可重錄多次。</p>
           <label for="segment-take-mode-selected">試聽內容</label><select id="segment-take-mode-selected"><option value="mix" selected>人聲＋伴樂／和音</option><option value="voice">純人聲</option></select>
@@ -357,7 +358,7 @@
       </fieldset>
     </details>
     <p id="post-status" class="status" role="status">請選擇一筆錄音。</p>
-    <p id="post-info" class="help"></p><p id="recording-storage-status" class="help" role="status">連接本機錄音目錄中…</p>
+    <p id="post-info" class="help"></p><p id="post-location" class="help"></p><p id="recording-storage-status" class="help" role="status">連接本機錄音目錄中…</p>
     <div id="post-ab-editor" class="audition-slot-b" data-slot="b" aria-labelledby="post-ab-editor-heading">
       <div class="ab-editor-heading"><div><h3 id="post-ab-editor-heading">正在調整 B 組</h3><p class="help">另存目前組，另一組留在本次比較。還原只重設目前組，保留共用剪輯。</p></div><div class="ab-editor-switch" role="group" aria-label="切換正在編輯的設定"><button id="post-audition-a-edit" class="audition-slot-a" type="button" aria-pressed="false" disabled>A 設定</button><button id="post-audition-b-edit" class="audition-slot-b" type="button" aria-pressed="true" disabled>B 設定</button><button id="post-audition-reset" class="secondary" type="button" disabled title="還原目前組別的系統預設音量、延時與效果；另一組、剪輯與已保存錄音保留">還原 B 預設設定</button></div></div>
 

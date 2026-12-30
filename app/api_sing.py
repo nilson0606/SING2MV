@@ -38,6 +38,7 @@ from .settings import replace_json
 
 from . import stems as stems_mod
 from .context import Context
+from .scores import ScoreBook
 from .sing_live import LivePitch
 
 TOKEN = secrets.token_hex(32)
@@ -420,7 +421,7 @@ def router(ctx: Context) -> APIRouter:
                 if not d.is_dir() or not CACHE_RE.match(d.name):
                     continue
                 p = parse_cache_key(d.name)
-                if not p:
+                if not p or p["videoId"] != vid:     # made by SIGN2MV under its own song code: cannot be loaded
                     continue
                 ref_file = d / "reference.json"
                 seen_files.add(str(ref_file))
@@ -451,6 +452,94 @@ def router(ctx: Context) -> APIRouter:
                 ref_meta_cache.pop(k, None)
         rows.sort(key=lambda x: x["savedAt"], reverse=True)
         return {"songs": rows}
+
+    def score_book() -> ScoreBook:
+        return ScoreBook(ctx.library(), video_id_for)
+
+    @r.get("/sr/scores")
+    def scores_list(request: Request):
+        if not auth(request):
+            return json_err(403, "Session token required")
+        return {"scores": score_book().all()}
+
+    @r.post("/sr/scores")
+    async def scores_add(request: Request):
+        if not auth(request):
+            return json_err(403, "Session token required")
+        try:
+            rows = (await read_json_body(request, 1024 * 1024)).get("scores")
+            if not isinstance(rows, list):
+                raise ValueError("scores")
+            return {"saved": await run_in_threadpool(score_book().add, rows)}
+        except ValueError:
+            return json_err(400, "演唱紀錄無效。")
+        except OSError as exc:
+            return json_err(500, str(exc))
+
+    @r.post("/sr/scores/delete")
+    async def scores_delete(request: Request):
+        if not auth(request):
+            return json_err(403, "Session token required")
+        try:
+            ids = (await read_json_body(request, 4 * 1024 * 1024)).get("ids")
+            return {"deleted": await run_in_threadpool(score_book().delete, {str(i) for i in ids or []})}
+        except ValueError:
+            return json_err(400, "演唱紀錄無效。")
+        except OSError as exc:
+            return json_err(500, str(exc))
+
+    # The boundaries of segment recording, kept with the song so that they go where it goes (another computer, an
+    # external drive). This file is the only copy. `base` is the savedAt the page last saw: a page that works on an
+    # older state must not overwrite what another window saved.
+    def segments_file(cache_id: str) -> Path | None:
+        found = ref_dir(cache_id)
+        return found[0].parent / ".segments" / f"{cache_id}.json" if found else None
+
+    def read_segments(f: Path) -> dict[str, Any] | None:
+        try:
+            draft = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return draft if isinstance(draft, dict) else None
+
+    @r.get("/sr/library/{cache_id}/segments")
+    def library_segments(cache_id: str, request: Request):
+        if not auth(request):
+            return json_err(403, "Session token required")
+        f = segments_file(cache_id)
+        if f is None:
+            return json_err(400, "無效的本機歌曲。")
+        draft = read_segments(f)
+        if draft:
+            return {"draft": draft}
+        # none yet: those of the same song version in other keys, whose boundaries can be taken over
+        base = cache_id.split("_key_")[0]
+        others = [read_segments(o) for o in sorted(f.parent.glob(f"{base}*.json"))] if f.parent.is_dir() else []
+        return {"draft": None, "siblings": [{k: v for k, v in o.items() if k != "undoHistory"} for o in others if o]}
+
+    @r.post("/sr/library/{cache_id}/segments")
+    async def library_save_segments(cache_id: str, request: Request):
+        if not auth(request):
+            return json_err(403, "Session token required")
+        f = segments_file(cache_id)
+        if f is None:
+            return json_err(400, "無效的本機歌曲。")
+        try:
+            draft = await read_json_body(request, 4 * 1024 * 1024)
+        except ValueError:
+            return json_err(400, "分段草稿格式無效。")
+        parts = draft.get("parts")
+        if draft.get("version") != 1 or draft.get("key") != cache_id or not isinstance(parts, list) or not parts:
+            return json_err(400, "分段草稿格式無效。")
+        kept = read_segments(f)
+        if str((kept or {}).get("savedAt") or 0) != (request.query_params.get("base") or "0"):
+            return {"saved": False, "conflict": True}
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write(f, json.dumps(draft, ensure_ascii=False).encode("utf-8"))
+        except OSError as exc:
+            return json_err(500, str(exc))
+        return {"saved": True}
 
     @r.get("/sr/library/{cache_id}/{asset}")
     def library_asset(cache_id: str, asset: str, request: Request):

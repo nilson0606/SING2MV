@@ -324,6 +324,10 @@ export const messages = {
   "播放／暫停影片": "Play / Pause video",
   "在此分段": "Split here",
   "復原分界": "Undo split",
+  "正在讀取這首歌的分段…": "Reading the segments of this song…",
+  "分段還沒存到歌曲資料夾，會自動再試，請先不要關閉視窗：": "The segments are not saved in the song folder yet. Trying again; please keep this window open:",
+  "無法讀取這首歌的分段，會自動再試；剛更新過的話，請關閉 SING2MV 再開啟：": "The segments of this song could not be read. Trying again; after an update, close SING2MV and open it again:",
+  "找回以前的分段": "Bring back the earlier segments",
   "尚未選定歌曲": "No song selected",
   "演唱時帶唱": "Guide vocals while singing",
   "原唱＋伴樂（預設）": "Original vocals + backing (default)",
@@ -1030,11 +1034,12 @@ export const messages = {
   "無法讀取歌曲庫：": "Cannot read library:",
   "還沒有演唱紀錄。": "No performances yet.",
   "紀錄已在另一個分頁變更，請重新勾選。": "History changed in another tab. Select the entries again.",
-  "無法清除瀏覽器紀錄。": "Cannot clear browser history data.",
+  "無法清除分數紀錄，請再試一次。": "The scores could not be cleared. Please try again.",
+  "無法讀取分數紀錄，請按歌單的「重新整理」再試。": "The scores could not be read. Press “Refresh” in the song list to try again.",
   "本輪已結束，歌曲已保留": "Round finished; song retained",
   "這段沒有可評分的原唱人聲（休息或已遮罩），未保存分數。歌曲已保留，可直接重新開始。": "No scorable original vocals in this section (rest or masked), so no score was saved. The song is retained for another take.",
   "已結算，分數紀錄已保存；錄音結果請看錄音狀態。歌曲已保留，可直接按「從頭開始唱且評分」。": "Scored and saved to history. See recording status for audio results. Song retained; click “Sing from the start and score” to try again.",
-  "已結算，但瀏覽器不允許儲存紀錄；分數仍顯示在這裡。": "Scored, but browser storage is unavailable. The score remains visible here.",
+  "已結算，但分數紀錄還沒存到歌曲資料夾，會自動再試；分數仍顯示在這裡。": "Scored, but the score is not saved in the song folder yet. Trying again; it remains visible here.",
   "本機快取": "Local cache",
   "CPU · GPU 失敗後重試": "CPU · Retrying after GPU failure",
   "CPU · 本機處理": "CPU · Local processing",
@@ -2746,6 +2751,11 @@ export const templates = [
     ]
   ],
   [
+    "這筆錄音存放在：{0}",
+    "This recording is stored in: {0}",
+    []
+  ],
+  [
     "錄音位置：{0}。{1}{2}",
     "Recording location: {0}. {1}{2}",
     [
@@ -3795,6 +3805,11 @@ export const templates = [
       0
     ]
   ],
+  ["分段還沒存到歌曲資料夾，會自動再試，請先不要關閉視窗：{0}", "The segments are not saved in the song folder yet. Trying again; please keep this window open: {0}", [0]],
+  ["無法讀取這首歌的分段，會自動再試；剛更新過的話，請關閉 SING2MV 再開啟：{0}", "The segments of this song could not be read. Trying again; after an update, close SING2MV and open it again: {0}", [0]],
+  ["找到以前的分段錄音，和現在的分界不同：{0} 段。", "Earlier segment takes were found, recorded with other boundaries: {0} segments.", []],
+  ["已找回以前的分段：{0} 段，錄音版本可在各段挑選。按「復原分界」可回到剛才的分界。", "Earlier segments are back: {0} segments; choose the takes in each. Press “Undo split” to return to the boundaries you had.", []],
+  ["其他分界錄的（{0}–{1}）· {2} · {3} 秒", "Recorded with other boundaries ({0}–{1}) · {2} · {3} s", []],
   ["已沿用「{0}」的分界（{1} 段）。這個 Key 的錄音要重新錄；不需要這些分界，按「復原分界」回到整首一段。", "Boundaries taken from “{0}” ({1} segments). Record the takes again in this key; if you do not want these boundaries, press “Undo split” to go back to one segment.", [0]],
   [
     "已移除最後一道分界，剩 {0} 段。原始錄音保留。{1}",
@@ -3999,7 +4014,7 @@ export const templates = [
   ["評分延遲 {0} ms 時沒有可評分的旋律。", "No scorable melody at a {0} ms scoring delay.", []],
   ["目前校正延遲：{0} ms。", "Current calibrated latency: {0} ms.", []],
   ["重新評分（評分延遲 {0} ms）：總分 {1}（音準 {2}、節奏 {3}、完整度 {4}）。已另存一筆分數紀錄。", "Rescored (scoring delay {0} ms): total {1} (pitch {2}, timing {3}, completeness {4}). Saved as a new score history row.", []],
-  ["重新評分（評分延遲 {0} ms）：總分 {1}（音準 {2}、節奏 {3}、完整度 {4}）。瀏覽器不允許儲存紀錄，分數只顯示在這裡。", "Rescored (scoring delay {0} ms): total {1} (pitch {2}, timing {3}, completeness {4}). The browser does not allow saving history; the score is shown here only.", []],
+  ["重新評分（評分延遲 {0} ms）：總分 {1}（音準 {2}、節奏 {3}、完整度 {4}）。分數紀錄還沒存到歌曲資料夾，會自動再試。", "Rescored (scoring delay {0} ms): total {1} (pitch {2}, timing {3}, completeness {4}). The score is not saved in the song folder yet; trying again.", []],
   ["錄音時 {0} ms", "recorded at {0} ms", []],
   ["正在用 RMVPE 分析這筆錄音的乾淨歌聲 {0}%…", "Analysing the clean vocal of this recording with RMVPE {0}%…", []],
   ["評分難度：{0}。", "Scoring difficulty: {0}.", [0]],

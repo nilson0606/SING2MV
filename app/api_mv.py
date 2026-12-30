@@ -2622,6 +2622,43 @@ def router(ctx: Context) -> APIRouter:
             "scenes": core._scene_payload(res["project"]),
         }
 
+    # Lyrics that were pasted but not aligned yet, kept in the project's folder (not in the browser).
+    def lyrics_draft_file(slug: str) -> Path:
+        configure()
+        d = Path(core.project_dir(slug))
+        if not (d / "project.json").is_file():
+            raise ProjectNotFound(f"Project '{slug}' not found")
+        return d / core.LYRICS_DRAFT
+
+    @r.get("/api/mv/project/{slug}/lyrics_draft")
+    def api_get_lyrics_draft(slug: str):
+        try:
+            return {"status": "ok", "text": lyrics_draft_file(slug).read_text(encoding="utf-8")}
+        except ProjectNotFound as exc:
+            return jerr(404, str(exc))
+        except (OSError, ValueError):
+            return {"status": "ok", "text": ""}
+
+    @r.post("/api/mv/project/{slug}/lyrics_draft")
+    async def api_save_lyrics_draft(slug: str, request: Request):
+        body = await request.json()
+        text = body.get("text", "") if isinstance(body, dict) else None
+        if not isinstance(text, str) or len(text) > 1_000_000:
+            return jerr(400, "text 必須為字串")
+        try:
+            f = lyrics_draft_file(slug)
+            if text.strip():
+                tmp = f.with_name(f"{f.name}.{uuid.uuid4().hex}.tmp")
+                tmp.write_bytes(text.encode("utf-8"))
+                settings_mod.replace_json(tmp, f)
+            else:
+                f.unlink(missing_ok=True)
+        except ProjectNotFound as exc:
+            return jerr(404, str(exc))
+        except OSError as exc:
+            return jerr(500, str(exc))
+        return {"status": "ok"}
+
     @r.get("/api/mv/project/{slug}/youtube_txt")
     def api_get_youtube_txt(slug: str, download: int = 0):
         configure()

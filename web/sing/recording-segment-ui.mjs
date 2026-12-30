@@ -1,7 +1,8 @@
 import {localizedConfirm} from './i18n.mjs';
 import {guideOut} from './mono-output.mjs';
 import {revealPlayerVideo} from './player-view.mjs';
-import {segmentDraft,validateSegmentDraft,normalizeSegmentNames,splitSegment,moveBoundary,mergeBoundary,formatSegmentTime as fmt,parseSegmentTime,missingSegmentRanges,composeSegmentVoice,segmentMixMetadata,ORIGINAL_SEGMENT_SOURCE,isOriginalSegmentSource,originalSegmentRanges} from './recording-segments.mjs';
+import {segmentDraft,validateSegmentDraft,normalizeSegmentNames,splitSegment,moveBoundary,mergeBoundary,formatSegmentTime as fmt,parseSegmentTime,missingSegmentRanges,composeSegmentVoice,segmentMixMetadata,ORIGINAL_SEGMENT_SOURCE,isOriginalSegmentSource,originalSegmentRanges,recoverSegmentDraft,coversSegment} from './recording-segments.mjs';
+import {SegmentDrafts} from './segment-drafts.mjs';
 import {remixRecording,wavBlob,delaySeconds,originalVocalRanges} from './recording-process.mjs';
 import {recordingSceneDefaultsVersion} from './recording-scenes.mjs';
 import {createRenderedRecordingPreview} from './recording-live-preview.mjs';
@@ -12,7 +13,7 @@ const DELAY_KEY='sing2mv.segment-delay.v1';
 export function createSegmentRecording(options) {
   const $=id=>document.getElementById('segment-'+id),store=options.recording.store;
   const sectionHome=document.createComment('segment controls home');$('section').before(sectionHome);
-  let enabled=false,draft=null,key=null,rows=[],selected=0,boundary=1,history=[],savedText=null,partOptionsKey=null,boundaryOptionsKey=null;
+  let enabled=false,draft=null,key=null,rows=[],selected=0,boundary=1,history=[],recovered=null,opening=0,partOptionsKey=null,boundaryOptionsKey=null;
   let work=false,capture=null,serial=0,loading=0,ending=Promise.resolve(),loop=false,previewEnd=null,audioEnd=null,trial=null,trialURL=null,conflict=false;
   let takeURL=null,takeRequest=0,takeLoading=false,takeSourceId=null,takeMode='mix';
   const takeModeIds=['take-mode-selected'];
@@ -23,10 +24,12 @@ export function createSegmentRecording(options) {
   const previewOptions={settings:()=>options.recording.balanceSettings(),onError:error=>status('試聽無法播放：'+error.message)};
   const takePreview=createRenderedRecordingPreview($('take-audio'),previewOptions),trialPreview=createRenderedRecordingPreview($('audio'),previewOptions);
   const clearResult=text=>{$('clear-result').textContent=text;$('clear-result').hidden=!text;};
-  const storageKey=()=>`karaoke.segment-draft.v1.${key}`;
-  // Selection is a per-song UI preference, separate from shared draft edits.
-  // Store the stable part ID so boundary edits cannot select a different take.
-  const selectionKey=()=>`karaoke.segment-selection.v1.${key}`;
+  // Boundaries, names and chosen takes are kept with the song, not in the browser (segment-drafts.mjs).
+  const drafts=new SegmentDrafts({request:(...args)=>store.request(...args),onState:(id,{state,error})=>{
+    if(id!==key)return;
+    if(state==='conflict'){conflict=true;render();status('另一分頁已變更草稿，請重新整理後再編輯；現有錄音保留。');}
+    else if(state==='waiting')status('分段還沒存到歌曲資料夾，會自動再試，請先不要關閉視窗：'+error.message);
+  }});
   const visibleSelection=()=>{
     const value=$('part').value,index=Number(value);
     return value!==''&&Number.isInteger(index)&&draft?.parts[index]?index:null;
@@ -52,8 +55,17 @@ export function createSegmentRecording(options) {
   };
   function persist(undoHistory=history){
     if(!draft)return;
-    if(conflict||localStorage.getItem(storageKey())!==savedText){conflict=true;throw Error('另一分頁已更新這份草稿，請重新整理頁面後繼續；錄音仍保留。');}
-    validateSegmentDraft(draft);const text=JSON.stringify({...draft,undoHistory,savedAt:Date.now()});localStorage.setItem(storageKey(),text);savedText=text;
+    if(conflict)throw Error('另一分頁已更新這份草稿，請重新整理頁面後繼續；錄音仍保留。');
+    validateSegmentDraft(draft);drafts.save(key,structuredClone({...draft,undoHistory,selectedId:part()?.id}));
+  }
+  // Invalid history must not prevent loading the saved draft.
+  function readHistory(undoHistory){
+    try{return Array.isArray(undoHistory)?undoHistory.slice(-40).map(item=>{
+      const {undoHistory:ignored,...snapshot}=item;validateSegmentDraft(snapshot);
+      snapshot.baseId=null;
+      if(snapshot.key!==key||Math.abs(snapshot.duration-draft.duration)>.01)throw Error('復原紀錄歌曲不同。');
+      return normalizeSegmentNames(snapshot);
+    }):[];}catch{return [];}
   }
   function invalidate(){
     clearTakePreview();
@@ -246,7 +258,6 @@ export function createSegmentRecording(options) {
     $('export').textContent=trial?.saved?'已存到錄音後處理':'存到錄音後處理';
     if(draft){
       selected=Math.max(0,Math.min(selected,draft.parts.length-1));boundary=Math.max(1,Math.min(boundary,draft.parts.length-1));
-      try{if(localStorage.getItem(selectionKey())!==part().id)localStorage.setItem(selectionKey(),part().id);}catch{}
     }
     $('record').textContent=draft?`錄製第 ${selected+1} 段`:'錄這一段';
     const isOrig=isOriginalSegmentSource(part()?.takeId);
@@ -286,9 +297,16 @@ export function createSegmentRecording(options) {
     const eligible=validRows();
     $('take').replaceChildren();option($('take'),'','尚未選用錄音／未錄處留空');option($('take'),ORIGINAL_SEGMENT_SOURCE,'🎵 使用原音檔（含配樂、原唱與和音）');
     const partTakes=eligible.filter(r=>r.segmentTake?.partId===p.id);
+    // Takes recorded with other boundaries belong to no part of this draft; offer those at this part of the song.
+    const known=new Set(draft.parts.map(x=>x.id));
+    const stray=eligible.filter(r=>r.segmentTake&&!known.has(r.segmentTake.partId)&&coversSegment(r.segmentTake,p));
+    recovered=locked?null:recoverSegmentDraft(rows,draft);
+    $('recover-row').hidden=!recovered;
+    if(recovered)$('recover-info').textContent=`找到以前的分段錄音，和現在的分界不同：${recovered.parts.length} 段。`;
     partTakes.forEach(r=>option($('take'),r.id,`${takeName(r)} · ${new Date(r.created).toLocaleString()} · ${r.seconds.toFixed(1)} 秒`));
+    stray.forEach(r=>option($('take'),r.id,`其他分界錄的（${fmt(r.segmentTake.start)}–${fmt(r.segmentTake.end)}）· ${new Date(r.created).toLocaleString()} · ${r.seconds.toFixed(1)} 秒`));
     // Preserve an existing choice inherited by splitting or an older draft, without offering other sections' takes.
-    const inherited=p.takeId&&!isOriginalSegmentSource(p.takeId)&&!partTakes.some(r=>r.id===p.takeId)?eligible.find(r=>r.id===p.takeId):null;
+    const inherited=p.takeId&&!isOriginalSegmentSource(p.takeId)&&![...partTakes,...stray].some(r=>r.id===p.takeId)?eligible.find(r=>r.id===p.takeId):null;
     if(p.takeId&&!isOriginalSegmentSource(p.takeId)&&![...$('take').options].some(o=>o.value===p.takeId))option($('take'),p.takeId,inherited?`沿用已選錄音 · ${takeName(inherited)||inherited.title} · ${new Date(inherited.created).toLocaleString()}`:'已選版本未找到');$('take').value=p.takeId||'';
     $('take-count').textContent=`本段共有 ${partTakes.length} 個錄音版本，全部列出；可重錄多次，也可切換為使用原音檔。${inherited?'另保留草稿原先選用的錄音，可改選本段版本。':''}`;
     const missing=missingSegmentRanges(draft,eligible,Number($('delay').value)||0,$('output').value!=='voice');
@@ -297,19 +315,20 @@ export function createSegmentRecording(options) {
     $('loop').setAttribute('aria-pressed',String(loop));$('loop').textContent=loop?'停止循環練唱':'循環練唱本段';$('record').disabled=!!capture||conflict||!ref||(guideMode!=='original'&&!ref.hasPreview);
   }
   async function refresh(){const request=++loading,currentKey=key,list=await store.list();if(request!==loading||currentKey!==key)return;rows=list;render();}
+  function recover(plan){change(()=>{draft=plan;selected=0;boundary=defaultBoundaryFor(0);});if(draft===plan)status(`已找回以前的分段：${plan.parts.length} 段，錄音版本可在各段挑選。按「復原分界」可回到剛才的分界。`);}
   // [2026-11-24] A key changes the pitch only, so song times line up across the keys of one version (cacheId
   // <base> and <base>_key_<m|p><n>[_t|_f]). A key opened for the first time (no saved draft) starts from the
   // boundaries and part names of the key last changed; takes are not carried (each key has its own recordings) and
   // 「復原分界」 goes back to one part. Old drafts have no save time; the original key is then preferred.
-  function siblingBoundaries(ref){
-    const base=String(ref.sourceCacheId||String(ref.cacheId).replace(/_key_[mp]\d{1,2}(_[tf])?$/,'')),prefix='karaoke.segment-draft.v1.';let best=null;
+  function siblingBoundaries(ref,saved){
+    const base=String(ref.sourceCacheId||String(ref.cacheId).replace(/_key_[mp]\d{1,2}(_[tf])?$/,''));let best=null;
     const later=(a,b)=>{for(let k=0;k<a.length;k++)if(a[k]!==b[k])return a[k]>b[k];return false;};
-    for(let i=0;i<localStorage.length;i++){
-      const name=localStorage.key(i);if(!name?.startsWith(prefix+base))continue;
-      const id=name.slice(prefix.length),m=id===base?[]:/^_key_([mp])(\d{1,2})(_[tf])?$/.exec(id.slice(base.length));
+    for(const kept of saved){
+      const id=String(kept.key||'');if(!id.startsWith(base))continue;
+      const m=id===base?[]:/^_key_([mp])(\d{1,2})(_[tf])?$/.exec(id.slice(base.length));
       if(!m||id===ref.cacheId)continue;
       try{
-        const {undoHistory,savedAt=0,...d}=JSON.parse(localStorage.getItem(name));validateSegmentDraft(d);
+        const {undoHistory,selectedId,savedAt=0,...d}=kept;validateSegmentDraft(d);
         if(d.key!==id||d.parts.length<2||Math.abs(d.duration-ref.duration)>.01)continue;
         const shift=m.length?(m[1]==='m'?-1:1)*Number(m[2]):0,rank=[savedAt,shift===0?1:0,d.parts.length];
         if(!best||later(rank,best.rank))best={draft:d,rank,label:keyText(shift,!!m[3],m[3]==='_f')};
@@ -319,37 +338,43 @@ export function createSegmentRecording(options) {
   }
   function referenceChanged(){
     const ref=reference(),next=ref?.cacheId||null;if(next===key){render();return;}
-    serial++;loading++;enabled=false;loop=false;previewEnd=null;invalidate();key=next;draft=null;rows=[];history=[];selected=0;boundary=1;partOptionsKey=null;boundaryOptionsKey=null;conflict=false;clearResult('');
-    if(next){try{
-      savedText=localStorage.getItem(storageKey());
-      const {undoHistory=[],savedAt:ignoredSavedAt,...stored}=savedText?JSON.parse(savedText):segmentDraft(ref);
+    serial++;loading++;opening++;enabled=false;loop=false;previewEnd=null;invalidate();key=next;draft=null;rows=[];history=[];selected=0;boundary=1;partOptionsKey=null;boundaryOptionsKey=null;conflict=false;clearResult('');
+    if(next){status('正在讀取這首歌的分段…');openDraft(ref);}
+    else status('載入歌曲後，可開啟錄音模式。');render();
+  }
+  async function openDraft(ref){
+    const request=++opening,id=ref.cacheId,current=()=>request===opening&&id===key;
+    let kept,siblings;
+    try{({draft:kept,siblings}=await drafts.load(id));}
+    catch(e){
+      if(!current())return;
+      status('無法讀取這首歌的分段，會自動再試；剛更新過的話，請關閉 SING2MV 再開啟：'+e.message);
+      setTimeout(()=>{if(current())openDraft(ref);},5000);return;
+    }
+    if(!current())return;
+    try{
+      const {undoHistory=[],savedAt,selectedId,...stored}=kept||segmentDraft(ref);
       draft=normalizeSegmentNames(validateSegmentDraft(stored));
       // The full-song base workflow is retired; keep recordings and explicit per-part choices.
       draft.baseId=null;
-      if(draft.key!==next||Math.abs(draft.duration-ref.duration)>.01)throw Error('歌曲範圍與草稿不同，請載入原先版本。');
-      try{selected=Math.max(0,draft.parts.findIndex(p=>p.id===localStorage.getItem(selectionKey())));}catch{}
-      boundary=defaultBoundaryFor(selected);
-      // Old drafts have no history. Invalid history must not prevent loading the saved draft.
-      try{history=Array.isArray(undoHistory)?undoHistory.slice(-40).map(item=>{
-        const {undoHistory:ignored,...snapshot}=item;validateSegmentDraft(snapshot);
-        snapshot.baseId=null;
-        if(snapshot.key!==next||Math.abs(snapshot.duration-draft.duration)>.01)throw Error('復原紀錄歌曲不同。');
-        return normalizeSegmentNames(snapshot);
-      }):[];}catch{history=[];}
-      let inherited=null;
-      if(!savedText)try{
-        const from=siblingBoundaries(ref);
-        if(from){
-          const empty=structuredClone(draft);
-          draft.parts=from.draft.parts.map(p=>({id:crypto.randomUUID(),name:p.name,autoName:!!p.autoName,start:p.start,end:p.end,takeId:null}));
-          draft.parts.at(-1).end=draft.duration;normalizeSegmentNames(validateSegmentDraft(draft));
-          persist([empty]);history=[empty];inherited=from;
-        }
-      }catch{draft=segmentDraft(ref);history=[];}
-      status(inherited?`已沿用「${inherited.label}」的分界（${draft.parts.length} 段）。這個 Key 的錄音要重新錄；不需要這些分界，按「復原分界」回到整首一段。`
-        :savedText?'已讀取分段草稿。':'可開啟錄音模式，邊播放邊加入分界。');refresh().catch(e=>status(e.message));
-    }catch(e){draft=null;status('無法開啟草稿：'+e.message);}}
-    else status('載入歌曲後，可開啟錄音模式。');render();
+      if(draft.key!==id||Math.abs(draft.duration-ref.duration)>.01)throw Error('歌曲範圍與草稿不同，請載入原先版本。');
+      selected=Math.max(0,draft.parts.findIndex(p=>p.id===selectedId));boundary=defaultBoundaryFor(selected);
+      history=readHistory(undoHistory);   // old drafts have none
+    }catch(e){draft=null;render();status('無法開啟草稿：'+e.message);return;}
+    status(kept?'已讀取分段草稿。':'可開啟錄音模式，邊播放邊加入分界。');render();options.changed();
+    try{await refresh();}catch(e){if(current())status(e.message);}
+    if(!current()||kept||!draft||busy()||history.length||draft.parts.length>1)return;
+    // Nothing is saved for this key: boundaries its takes were recorded with, else those of the song's other keys.
+    const plan=recoverSegmentDraft(rows,draft);
+    if(plan){recover(plan);return;}
+    const from=siblingBoundaries(ref,siblings);if(!from)return;
+    const empty=structuredClone(draft);
+    try{
+      draft.parts=from.draft.parts.map(p=>({id:crypto.randomUUID(),name:p.name,autoName:!!p.autoName,start:p.start,end:p.end,takeId:null}));
+      draft.parts.at(-1).end=draft.duration;normalizeSegmentNames(validateSegmentDraft(draft));
+      selected=0;boundary=defaultBoundaryFor(0);persist([empty]);history=[empty];render();
+      status(`已沿用「${from.label}」的分界（${draft.parts.length} 段）。這個 Key 的錄音要重新錄；不需要這些分界，按「復原分界」回到整首一段。`);
+    }catch{draft=empty;history=[];render();}
   }
   function enter(){
     if(busy()||!draft)return;if(!options.canEnter()){status('請先結束並結算目前的整首演唱，再使用錄音模式。');return;}
@@ -465,6 +490,7 @@ export function createSegmentRecording(options) {
   action('original-current',()=>{if(part()){$('original-start').value=fmt(part().start);$('original-end').value=fmt(part().end);}});
   action('original-add',()=>originalChange(()=>{(draft.originalVocalRanges??=[]).push({start:parseSegmentTime($('original-start').value),end:parseSegmentTime($('original-end').value),mode:$('original-mode').value});}));
   action('open',enter);action('whole',leave);action('split',()=>change(()=>{selected=splitSegment(draft,currentTime());boundary=selected;}));
+  action('recover',()=>{if(recovered)recover(recovered);});
   action('undo',()=>{
     if(busy()||conflict||!draft||(!history.length&&draft.parts.length===1))return;
     const old=draft,hasHistory=history.length>0,nextHistory=history.slice(0,-1);
@@ -566,7 +592,7 @@ export function createSegmentRecording(options) {
     for(const media of document.querySelectorAll('audio,video'))if(media!==$('take-audio'))media.pause();
   };
   document.addEventListener('play',e=>{if(e.target instanceof HTMLMediaElement&&e.target!==$('take-audio')){clearTakePreview();render();}},true);
-  window.addEventListener('storage',e=>{if(key&&e.key===storageKey()&&e.newValue!==savedText){conflict=true;render();status('另一分頁已變更草稿，請重新整理後再編輯；現有錄音保留。');}});
+  window.addEventListener('beforeunload',event=>{if(drafts.unsaved)event.preventDefault();});
   window.addEventListener('segment-capture-stopped',e=>{if(capture?.captureId===e.detail?.captureId)stop(e.detail.error?Error(e.detail.error):null).catch(error=>status(error.message));}); // [SING2MV] keep the capture error
   const timer=setInterval(()=>{
     if(!enabled||!draft)return;const t=currentTime(),player=options.player();if(document.activeElement!==$('seek'))$('seek').value=t;$('position').textContent=fmt(t);

@@ -315,7 +315,7 @@ rescoreButton.addEventListener('click',async()=>{
     try{
       const r=await window.sing2mvRescore.runCover(cover.id,ms,percent=>rescoreSay(`正在用 RMVPE 分析 AI 翻唱人聲 ${percent}%…`));
       if(r.score===null)rescoreSay(`評分延遲 ${ms} ms 時沒有可評分的旋律。`);
-      else rescoreSay(`重新評分（評分延遲 ${ms} ms）：總分 ${r.score}（音準 ${r.pitch}、節奏 ${r.rhythm}、完整度 ${r.coverage}）。${r.saved?'已另存一筆分數紀錄。':'瀏覽器不允許儲存紀錄，分數只顯示在這裡。'}`,
+      else rescoreSay(`重新評分（評分延遲 ${ms} ms）：總分 ${r.score}（音準 ${r.pitch}、節奏 ${r.rhythm}、完整度 ${r.coverage}）。${r.saved?'已另存一筆分數紀錄。':'分數紀錄還沒存到歌曲資料夾，會自動再試。'}`,
         `評分難度：${translateMessage(({standard:'標準',strict:'嚴格',relaxed:'寬鬆'})[r.difficulty]||'標準')}。`,calibrated());
     }catch(error){rescoreSay(`無法重新評分這個 AI 翻唱版本：${translateMessage(error.message)}`);void refreshTakes();}
     finally{rescoreBusy=false;rescoreControls();}
@@ -328,7 +328,7 @@ rescoreButton.addEventListener('click',async()=>{
       const r=await window.sing2mvRescore.runSaved(row.id,ms,percent=>rescoreSay(`正在用 RMVPE 分析這筆錄音的乾淨歌聲 ${percent}%…`));
       const kept=r.kept?'':'分析結果沒能存回這筆錄音，下次重新評分要再分析一次。';
       if(r.score===null)rescoreSay(`評分延遲 ${ms} ms 時沒有可評分的旋律。`,kept);
-      else rescoreSay(`重新評分（評分延遲 ${ms} ms）：總分 ${r.score}（音準 ${r.pitch}、節奏 ${r.rhythm}、完整度 ${r.coverage}）。${r.saved?'已另存一筆分數紀錄。':'瀏覽器不允許儲存紀錄，分數只顯示在這裡。'}`,
+      else rescoreSay(`重新評分（評分延遲 ${ms} ms）：總分 ${r.score}（音準 ${r.pitch}、節奏 ${r.rhythm}、完整度 ${r.coverage}）。${r.saved?'已另存一筆分數紀錄。':'分數紀錄還沒存到歌曲資料夾，會自動再試。'}`,
         `評分難度：${translateMessage(({standard:'標準',strict:'嚴格',relaxed:'寬鬆'})[r.difficulty]||'標準')}。`,kept,calibrated());
     }catch(error){rescoreSay(`無法重新評分這筆錄音：${translateMessage(error.message)}`);void refreshTakes();}
     finally{rescoreBusy=false;rescoreControls();}
@@ -337,7 +337,7 @@ rescoreButton.addEventListener('click',async()=>{
   const r=window.sing2mvRescore?.run?.(ms);
   if(!r){rescoreSay('沒有可以重新評分的演唱：請先唱完一次，並用 RMVPE 結算。');rescoreControls();return;}
   if(r.score===null){rescoreSay(`評分延遲 ${ms} ms 時沒有可評分的旋律。`);return;}
-  rescoreSay(`重新評分（評分延遲 ${ms} ms）：總分 ${r.score}（音準 ${r.pitch}、節奏 ${r.rhythm}、完整度 ${r.coverage}）。${r.saved?'已另存一筆分數紀錄。':'瀏覽器不允許儲存紀錄，分數只顯示在這裡。'}`,calibrated());
+  rescoreSay(`重新評分（評分延遲 ${ms} ms）：總分 ${r.score}（音準 ${r.pitch}、節奏 ${r.rhythm}、完整度 ${r.coverage}）。${r.saved?'已另存一筆分數紀錄。':'分數紀錄還沒存到歌曲資料夾，會自動再試。'}`,calibrated());
 });
 rescoreControls();void refreshTakes();
 function workflow(){try{return JSON.parse($('player-section').dataset.workflow||'{}');}catch{return {};}}
