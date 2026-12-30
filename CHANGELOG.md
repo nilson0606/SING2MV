@@ -8,6 +8,7 @@
   - While a drive is unplugged a notice stays on every page (it can be made small, not closed) and its songs are hidden; built-in songs keep working. If the main library itself is gone, requests that need it are refused instead of showing (or starting) an empty library.
   - Record page: the chosen take shows the folder it is stored in, and the recording location lists every library that has takes.
   - `Move songs…` copies songs with their takes to another library, checks every file (SHA-256) and only then switches; the originals go to `moved-originals` and are deleted only by the user.
+- **Segment takes are found again** (`web/sing/recording-segments.mjs`, `web/sing/recording-segment-ui.mjs`): segment boundaries are kept in the browser only, so takes of an imported song (or after browser data was cleared) were in the library but not offered. The boundaries come back from saved segment mixes or the takes themselves: by themselves when a song has none yet, otherwise with `Bring back the earlier segments`. Takes recorded with other boundaries are listed in the segments they belong to.
 - **Import from SIGN2MV** (`tools/import_sign2mv.py`, `tests/test_import_sign2mv.py`): copies songs of an old SIGN2MV library with their takes into a SING2MV library, checks every file and gives the copies the song code SING2MV uses. The old library is only read.
 
 ## v1.0.0 (2026-12-29)

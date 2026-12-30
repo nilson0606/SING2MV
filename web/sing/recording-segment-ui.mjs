@@ -1,7 +1,7 @@
 import {localizedConfirm} from './i18n.mjs';
 import {guideOut} from './mono-output.mjs';
 import {revealPlayerVideo} from './player-view.mjs';
-import {segmentDraft,validateSegmentDraft,normalizeSegmentNames,splitSegment,moveBoundary,mergeBoundary,formatSegmentTime as fmt,parseSegmentTime,missingSegmentRanges,composeSegmentVoice,segmentMixMetadata,ORIGINAL_SEGMENT_SOURCE,isOriginalSegmentSource,originalSegmentRanges} from './recording-segments.mjs';
+import {segmentDraft,validateSegmentDraft,normalizeSegmentNames,splitSegment,moveBoundary,mergeBoundary,formatSegmentTime as fmt,parseSegmentTime,missingSegmentRanges,composeSegmentVoice,segmentMixMetadata,ORIGINAL_SEGMENT_SOURCE,isOriginalSegmentSource,originalSegmentRanges,recoverSegmentDraft,coversSegment} from './recording-segments.mjs';
 import {remixRecording,wavBlob,delaySeconds,originalVocalRanges} from './recording-process.mjs';
 import {recordingSceneDefaultsVersion} from './recording-scenes.mjs';
 import {createRenderedRecordingPreview} from './recording-live-preview.mjs';
@@ -12,7 +12,7 @@ const DELAY_KEY='sing2mv.segment-delay.v1';
 export function createSegmentRecording(options) {
   const $=id=>document.getElementById('segment-'+id),store=options.recording.store;
   const sectionHome=document.createComment('segment controls home');$('section').before(sectionHome);
-  let enabled=false,draft=null,key=null,rows=[],selected=0,boundary=1,history=[],savedText=null,partOptionsKey=null,boundaryOptionsKey=null;
+  let enabled=false,draft=null,key=null,rows=[],selected=0,boundary=1,history=[],savedText=null,fresh=false,recovered=null,partOptionsKey=null,boundaryOptionsKey=null;
   let work=false,capture=null,serial=0,loading=0,ending=Promise.resolve(),loop=false,previewEnd=null,audioEnd=null,trial=null,trialURL=null,conflict=false;
   let takeURL=null,takeRequest=0,takeLoading=false,takeSourceId=null,takeMode='mix';
   const takeModeIds=['take-mode-selected'];
@@ -286,9 +286,16 @@ export function createSegmentRecording(options) {
     const eligible=validRows();
     $('take').replaceChildren();option($('take'),'','尚未選用錄音／未錄處留空');option($('take'),ORIGINAL_SEGMENT_SOURCE,'🎵 使用原音檔（含配樂、原唱與和音）');
     const partTakes=eligible.filter(r=>r.segmentTake?.partId===p.id);
+    // Takes recorded with other boundaries belong to no part of this draft; offer those at this part of the song.
+    const known=new Set(draft.parts.map(x=>x.id));
+    const stray=eligible.filter(r=>r.segmentTake&&!known.has(r.segmentTake.partId)&&coversSegment(r.segmentTake,p));
+    recovered=locked?null:recoverSegmentDraft(rows,draft);
+    $('recover-row').hidden=!recovered;
+    if(recovered)$('recover-info').textContent=`找到以前的分段錄音，和現在的分界不同：${recovered.parts.length} 段。`;
     partTakes.forEach(r=>option($('take'),r.id,`${takeName(r)} · ${new Date(r.created).toLocaleString()} · ${r.seconds.toFixed(1)} 秒`));
+    stray.forEach(r=>option($('take'),r.id,`其他分界錄的（${fmt(r.segmentTake.start)}–${fmt(r.segmentTake.end)}）· ${new Date(r.created).toLocaleString()} · ${r.seconds.toFixed(1)} 秒`));
     // Preserve an existing choice inherited by splitting or an older draft, without offering other sections' takes.
-    const inherited=p.takeId&&!isOriginalSegmentSource(p.takeId)&&!partTakes.some(r=>r.id===p.takeId)?eligible.find(r=>r.id===p.takeId):null;
+    const inherited=p.takeId&&!isOriginalSegmentSource(p.takeId)&&![...partTakes,...stray].some(r=>r.id===p.takeId)?eligible.find(r=>r.id===p.takeId):null;
     if(p.takeId&&!isOriginalSegmentSource(p.takeId)&&![...$('take').options].some(o=>o.value===p.takeId))option($('take'),p.takeId,inherited?`沿用已選錄音 · ${takeName(inherited)||inherited.title} · ${new Date(inherited.created).toLocaleString()}`:'已選版本未找到');$('take').value=p.takeId||'';
     $('take-count').textContent=`本段共有 ${partTakes.length} 個錄音版本，全部列出；可重錄多次，也可切換為使用原音檔。${inherited?'另保留草稿原先選用的錄音，可改選本段版本。':''}`;
     const missing=missingSegmentRanges(draft,eligible,Number($('delay').value)||0,$('output').value!=='voice');
@@ -296,7 +303,11 @@ export function createSegmentRecording(options) {
     $('coverage').textContent=missing.length?`待補錄或涵蓋不足：${missing.join('、')}。可改選本段版本、設為使用原音檔，或明確勾選保留靜音。`:(origCount?`所有段落已就緒（含 ${origCount} 段使用原音檔）；可試合完整版本。`:'所有段落都有可用人聲；可試合完整版本。');
     $('loop').setAttribute('aria-pressed',String(loop));$('loop').textContent=loop?'停止循環練唱':'循環練唱本段';$('record').disabled=!!capture||conflict||!ref||(guideMode!=='original'&&!ref.hasPreview);
   }
-  async function refresh(){const request=++loading,currentKey=key,list=await store.list();if(request!==loading||currentKey!==key)return;rows=list;render();}
+  async function refresh(){const request=++loading,currentKey=key,list=await store.list();if(request!==loading||currentKey!==key)return;rows=list;
+    const plan=fresh&&!busy()&&!conflict?recoverSegmentDraft(rows,draft):null;fresh=false;
+    if(plan)recover(plan);else render();
+  }
+  function recover(plan){change(()=>{draft=plan;selected=0;boundary=defaultBoundaryFor(0);});if(draft===plan)status(`已找回以前的分段：${plan.parts.length} 段，錄音版本可在各段挑選。按「復原分界」可回到剛才的分界。`);}
   // [2026-11-24] A key changes the pitch only, so song times line up across the keys of one version (cacheId
   // <base> and <base>_key_<m|p><n>[_t|_f]). A key opened for the first time (no saved draft) starts from the
   // boundaries and part names of the key last changed; takes are not carried (each key has its own recordings) and
@@ -321,7 +332,7 @@ export function createSegmentRecording(options) {
     const ref=reference(),next=ref?.cacheId||null;if(next===key){render();return;}
     serial++;loading++;enabled=false;loop=false;previewEnd=null;invalidate();key=next;draft=null;rows=[];history=[];selected=0;boundary=1;partOptionsKey=null;boundaryOptionsKey=null;conflict=false;clearResult('');
     if(next){try{
-      savedText=localStorage.getItem(storageKey());
+      savedText=localStorage.getItem(storageKey());fresh=!savedText;
       const {undoHistory=[],savedAt:ignoredSavedAt,...stored}=savedText?JSON.parse(savedText):segmentDraft(ref);
       draft=normalizeSegmentNames(validateSegmentDraft(stored));
       // The full-song base workflow is retired; keep recordings and explicit per-part choices.
@@ -465,6 +476,7 @@ export function createSegmentRecording(options) {
   action('original-current',()=>{if(part()){$('original-start').value=fmt(part().start);$('original-end').value=fmt(part().end);}});
   action('original-add',()=>originalChange(()=>{(draft.originalVocalRanges??=[]).push({start:parseSegmentTime($('original-start').value),end:parseSegmentTime($('original-end').value),mode:$('original-mode').value});}));
   action('open',enter);action('whole',leave);action('split',()=>change(()=>{selected=splitSegment(draft,currentTime());boundary=selected;}));
+  action('recover',()=>{if(recovered)recover(recovered);});
   action('undo',()=>{
     if(busy()||conflict||!draft||(!history.length&&draft.parts.length===1))return;
     const old=draft,hasHistory=history.length>0,nextHistory=history.slice(0,-1);

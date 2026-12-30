@@ -152,7 +152,7 @@ for (const id of [
   'use-original', 'listen-selected', 'delete-selected', 'take-count', 'take-info', 'coverage',
   'loop', 'original-count', 'original-ranges', 'original-help', 'original-current',
   'original-add', 'earlier', 'later', 'boundary-play', 'merge', 'merge-all', 'undo',
-  'play', 'split', 'compose', 'join', 'record-settings', 'offset',
+  'play', 'split', 'compose', 'join', 'record-settings', 'offset', 'recover', 'recover-row', 'recover-info',
 ]) reg(`segment-${id}`, 'div');
 
 for (const id of ['voice-level', 'backing-level', 'manual', 'allow-gaps', 'name', 'boundary-time', 'delay', 'preroll', 'original-start', 'original-end']) {
@@ -943,3 +943,44 @@ for (const fn of winListeners.get('pagehide') || []) fn();
 """
     )
 
+
+
+def test_segments_are_found_again_when_the_browser_lost_the_draft() -> None:
+    _run_node(
+        r"""
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const { segmentDraft, splitSegment, recoverSegmentDraft, coversSegment } = await import(pathToFileURL(path.join(process.argv[1], 'recording-segments.mjs')).href);
+const key = 'local_x_0', ref = { cacheId: key, duration: 100 };
+const take = (id, p, created, extra = {}) => ({ id, created, complete: true, rawBytes: 9, post: { reference: { cacheId: key } },
+  segmentTake: { key, partId: p.id, name: p.name, start: p.start, end: p.end }, ...extra });
+const old = segmentDraft(ref); splitSegment(old, 30); splitSegment(old, 60); old.parts[1].name = '副歌'; old.parts[1].autoName = false;
+const rows = old.parts.map((p, i) => take('t' + i, p, i + 1));
+const now = segmentDraft(ref);
+
+// from the takes alone
+let plan = recoverSegmentDraft(rows, now);
+assert.deepEqual(plan.parts.map((p) => [p.id, p.name, p.start, p.end, p.takeId]), old.parts.map((p, i) => [p.id, p.name, p.start, p.end, 't' + i]));
+// a part without a take becomes an empty one
+plan = recoverSegmentDraft([rows[0], rows[2]], now);
+assert.deepEqual(plan.parts.map((p) => [p.start, p.end, p.takeId]), [[0, 30, 't0'], [30, 60, null], [60, 100, 't2']]);
+// the newest mix that used them keeps the whole draft; a deleted take is not chosen again
+const kept = structuredClone(old); kept.parts[0].takeId = 't0'; kept.parts[1].takeId = 'gone'; kept.parts[2].takeId = '__original__';
+const mix = { id: 'm', created: 9, segmentComposition: { draft: kept } };
+plan = recoverSegmentDraft([...rows, mix], now);
+assert.deepEqual(plan.parts.map((p) => p.takeId), ['t0', null, '__original__']);
+// a newer mix of the current boundaries does not hide the old ones, and nothing is offered twice
+const today = take('new', now.parts[0], 20), newer = { id: 'n', created: 30, segmentComposition: { draft: { ...now } } };
+assert.equal(recoverSegmentDraft([...rows, mix, today, newer], now).parts.length, 3);
+assert.equal(recoverSegmentDraft([...rows, mix, today, newer], plan), null);
+// of several plans, the one that shows the most takes
+const small = { id: 's', created: 40, segmentComposition: { draft: { ...kept, parts: [{ ...kept.parts[0] }, { ...kept.parts[1], id: 'z', end: 100 }] } } };
+assert.equal(recoverSegmentDraft([...rows, mix, small], now).parts.length, 3);
+assert.ok(coversSegment({ start: 0, end: 100 }, { start: 30, end: 60 }) && coversSegment({ start: 40, end: 70 }, { start: 30, end: 60 }));
+assert.ok(!coversSegment({ start: 55, end: 90 }, { start: 30, end: 60 }));
+// other keys and whole-song takes are left alone
+assert.equal(recoverSegmentDraft(rows.map((r) => ({ ...r, post: { reference: { cacheId: 'other' } } })), now), null);
+assert.equal(recoverSegmentDraft([today], now), null);
+"""
+    )
