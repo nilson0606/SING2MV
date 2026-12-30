@@ -61,7 +61,7 @@ function syncHeroLive(song) {
 async function loadSizes() {
   try {
     const res = await api.get('/api/storage');
-    sizes = res.songs || {};
+    sizes = { ...sizes, ...(res.songs || {}) };   // songs of an unplugged drive keep theirs for when it is back
     setText($('#library-usage'), 'storage.library', fmtBytes(res.total || 0), fmtBytes((res.disk || {}).free || 0));
     renderList();
     syncHeroLive(songById(state.selectedSongId));

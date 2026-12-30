@@ -734,6 +734,7 @@ html[data-theme="day"] .qmv-line-lock.is-locked { border-color: #16a34a; color: 
 .home-recent-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* external libraries */
+.banner.small { padding: 4px 10px; }
 .ext-move-dialog { width: min(560px, calc(100vw - 32px)); }
 .ext-move-dialog h2 { margin-top: 0; }
 .ext-move-list { max-height: min(46vh, 420px); overflow-y: auto; margin: 8px 0; }

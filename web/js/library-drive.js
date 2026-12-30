@@ -10,7 +10,7 @@ let lib = { connected: true, path: '', externals: [] };
 let move = { active: false };
 let first = true;
 let originals = {};
-const closed = new Set();      // notices closed until the drive was connected again
+const small = new Set();       // notices made small; one stays on screen as long as the drive is missing
 
 export const hasExternal = () => lib.externals.length > 0;
 export const externalOf = (song) => lib.externals.find((e) => e.id === (song && song.external)) || null;
@@ -28,7 +28,7 @@ function take(status) {
   move = status.library_move || { active: false };
   const key = (l) => JSON.stringify([l.connected, l.path, l.externals.map((e) => [e.id, e.connected, e.path])]);
   const changed = !first && key(before) !== key(lib);
-  for (const e of lib.externals) if (e.connected) closed.delete(e.id);
+  for (const e of lib.externals) if (e.connected) small.delete(e.id);
   if (changed) {
     const back = lib.externals.some((e) => e.connected && before.externals.some((b) => b.id === e.id && !b.connected));
     if (back || (lib.connected && !before.connected)) toast(t('ext.back'));
@@ -78,9 +78,14 @@ function render() {
       el('button', { type: 'button', class: 'btn small', onclick: () => goto('settings') }, t('nav.settings'))));
   }
   for (const e of lib.externals) {
-    if (e.connected || closed.has(e.id)) continue;
+    if (e.connected) continue;
+    if (small.has(e.id)) {
+      out.push(notice('info small', t('ext.offline_short', e.path, e.songs ?? '?'),
+        el('button', { type: 'button', class: 'btn small', onclick: () => { small.delete(e.id); render(); } }, t('ext.more'))));
+      continue;
+    }
     out.push(notice('info', t('ext.offline', e.path, e.songs ?? '?', reasonText(e)), again(),
-      el('button', { type: 'button', class: 'btn small', title: t('common.close'), 'aria-label': t('common.close'), onclick: () => { closed.add(e.id); render(); } }, '✕')));
+      el('button', { type: 'button', class: 'btn small', onclick: () => { small.add(e.id); render(); } }, t('ext.less'))));
   }
   if (move.active) {
     out.push(notice('info', t('ext.moving', move.index || 1, move.total || 1, move.title || '', t(`ext.step_${move.state}`), Math.floor(move.percent || 0)),
