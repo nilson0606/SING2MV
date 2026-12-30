@@ -12,6 +12,7 @@ from typing import Any, Callable
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from . import winaudio
 from .build import build_info
@@ -21,9 +22,12 @@ from .finished import FinishedSync
 from .jobs import JobQueue
 from .paths import Paths
 from .util import body_json, err
+from .library import Library, LibraryError
+from .library_drive import MoveError, needs_library
 
 CONTROL_HEADER = "x-sing2mv"
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
+SR_TEXT = {"library_offline": "歌曲庫所在的硬碟未連接，接上後會自動恢復。", "library_moving": "正在搬移歌曲庫，完成後再試。"}
 _EXTRA_ROUTERS: list[Callable[[Context], Any]] = []
 
 
@@ -53,10 +57,19 @@ def create_app(paths: Paths, *, port: int, request_shutdown: Callable[[], None] 
     warmup.start()
     ctx = Context(paths, jobs)
     try:   # a re-import interrupted at the wrong moment (power cut, killed) left the old audio aside
-        ctx.library().recover_interrupted_imports()
+        if ctx.libraries.status()["connected"]:
+            for root in ctx.libraries.roots():
+                Library(root).recover_interrupted_imports()
     except Exception:  # noqa: BLE001 - never stops the start
         pass
     ctx.finished = FinishedSync(ctx)
+    ctx.move.done = ctx.finished.request
+
+    def library_back(root: Path) -> None:
+        if not jobs.active():     # what was being imported when the drive was pulled out
+            Library(root).recover_interrupted_imports()
+        ctx.finished.request()
+    ctx.libraries.on_connect = library_back
     jobs.finished_listeners.append(ctx.finished.request)
     state = {"shutting_down": False}
     app.state.jobs = jobs
@@ -78,6 +91,15 @@ def create_app(paths: Paths, *, port: int, request_shutdown: Callable[[], None] 
         sr = request.url.path.startswith("/sr/")
         if request.method not in ("GET", "HEAD") and not sr and request.headers.get(CONTROL_HEADER) != "1":
             return err("missing_control_header", 403)
+        if needs_library(request.url.path):
+            code = ""
+            if ctx.move.active and request.method not in ("GET", "HEAD", "OPTIONS"):
+                code = "library_moving"
+            elif not (await run_in_threadpool(ctx.libraries.status))["connected"]:
+                # nothing may be read as an empty library, or written to whatever has that drive letter now
+                code = "library_offline"
+            if code:     # the sing & record page shows the text of "error" as it is
+                return err(SR_TEXT[code], 503, reason=code) if sr else err(code, 503)
         response = await call_next(request)
         # something may have been added, renamed or deleted. Not on the sing & record requests made
         # while recording (microphone, traces, jobs): only a saved version there is a finished file.
@@ -120,6 +142,8 @@ def create_app(paths: Paths, *, port: int, request_shutdown: Callable[[], None] 
                 "sucial": report.get("sucial", False),
             },
             "lanes": jobs.lanes,
+            "library": ctx.libraries.status(),
+            "library_move": ctx.move.state(),
             "shutting_down": state["shutting_down"],
             "windows_mono": {"now": winaudio.mono_audio(), "at_start": mono_at_start},
         }
@@ -134,11 +158,15 @@ def create_app(paths: Paths, *, port: int, request_shutdown: Callable[[], None] 
                 other += list(hook() or [])
             except Exception:  # noqa: BLE001
                 pass
+        if ctx.move.active:
+            other.append("library_move")
         if (active or other) and not body.get("force"):
             return err("jobs_running", 409, jobs=active, busy=other)
         state["shutting_down"] = True
 
         def later() -> None:
+            ctx.move.cancel()      # the song being copied stays where it was
+            ctx.move.join(5.0)
             warmup.stop()
             jobs.stop(wait_s=5.0)
             if request_shutdown:
@@ -153,6 +181,62 @@ def create_app(paths: Paths, *, port: int, request_shutdown: Callable[[], None] 
         cfg = settings_mod.load(paths)
         cfg["effective_language"] = settings_mod.effective_language(cfg)
         return cfg
+
+    # ---------------- the library's drive, moving the library ----------------
+    def library_call(fn: Callable[..., Any], *args: Any):
+        try:
+            return fn(*args)
+        except (MoveError, settings_mod.SettingsError) as exc:
+            return err(exc.code, 409, detail=getattr(exc, "detail", ""))
+        except LibraryError as exc:
+            return err(exc.code, exc.status)
+        except OSError as exc:
+            return err("library_unavailable", 500, detail=str(exc)[:300])
+
+    @app.post("/api/library/check")
+    def library_check():
+        """Look for the drives now (also under other letters)."""
+        return ctx.libraries.status(fresh=True)
+
+    @app.post("/api/library/external")
+    async def library_add(request: Request):
+        body = await body_json(request)
+        if ctx.move.active:
+            return err("library_moving", 409)
+        res = await run_in_threadpool(library_call, ctx.libraries.add_external, body.get("dir"))
+        ctx.finished.request()
+        return res
+
+    @app.post("/api/library/external/remove")
+    async def library_remove(request: Request):
+        """Stop using an external library. Its files stay as they are."""
+        body = await body_json(request)
+        if ctx.move.active:
+            return err("library_moving", 409)
+        if ctx.work_in_progress():
+            return err("library_change_busy", 409)
+        library_call(ctx.libraries.remove_external, str(body.get("id") or ""))
+        return ctx.libraries.status(fresh=True)
+
+    @app.post("/api/library/move")
+    async def library_move(request: Request):
+        body = await body_json(request)
+        return await run_in_threadpool(library_call, ctx.move.start, body.get("songs"), body.get("to"))
+
+    @app.post("/api/library/move/cancel")
+    def library_move_cancel():
+        ctx.move.cancel()
+        return {"ok": True}
+
+    @app.get("/api/library/originals")
+    def library_originals():
+        return library_call(ctx.move.originals)
+
+    @app.post("/api/library/originals/delete")
+    async def library_originals_delete(request: Request):
+        body = await body_json(request)
+        res = await run_in_threadpool(library_call, ctx.move.delete_originals, str(body.get("library") or ""))
+        return res if res is not None else {"ok": True}
 
     picker: dict[str, Any] = {"proc": None, "open": False}
 
@@ -203,19 +287,21 @@ def create_app(paths: Paths, *, port: int, request_shutdown: Callable[[], None] 
     @app.put("/api/settings")
     async def put_settings(request: Request):
         body = await body_json(request)
-        if "library_dir" in body and body["library_dir"] != settings_mod.load(paths).get("library_dir"):
-            busy = list(jobs.active())
-            for hook in getattr(ctx, "busy_hooks", []):
-                try:
-                    busy += list(hook() or [])
-                except Exception:  # noqa: BLE001
-                    pass
-            if busy:   # sign_record refused too: songs, audio or MV work in progress
-                return err("library_change_busy", 409)
+        if "library_dir" in body:
+            if ctx.move.active:
+                return err("library_moving", 409)
+            now = ctx.libraries.status()
+            if body["library_dir"] != now["path"]:
+                if ctx.work_in_progress():   # sign_record refused too: songs, audio or MV work in progress
+                    return err("library_change_busy", 409)
+            elif not now["connected"] and now["reason"] == "missing":
+                return err("library_offline", 503)   # saving the same place again must not start an empty library
         try:
             cfg = settings_mod.update(paths, body)
         except settings_mod.SettingsError as exc:
             return err(exc.code)
+        ctx.libraries.forget()
+        ctx.finished.request()
         cfg["effective_language"] = settings_mod.effective_language(cfg)
         return cfg
 
@@ -277,6 +363,10 @@ def create_app(paths: Paths, *, port: int, request_shutdown: Callable[[], None] 
         """A save that came from a page showing another storyboard: say so (it was a bare 500)."""
         return JSONResponse(status_code=409, content={"status": "error", "detail": str(exc)})
 
+    @app.exception_handler(LibraryError)
+    async def song_gone(_request: Request, exc: LibraryError) -> JSONResponse:
+        return err(exc.code, exc.status)      # e.g. the drive with this song was just unplugged
+
     @app.exception_handler(PhotoListUnreadable)
     async def photos_locked(_request: Request, exc: PhotoListUnreadable) -> JSONResponse:
         return JSONResponse(status_code=503, content={"status": "error", "detail": str(exc)})
@@ -290,11 +380,15 @@ def create_app(paths: Paths, *, port: int, request_shutdown: Callable[[], None] 
     def finished_status():
         cfg = settings_mod.load(paths)
         from .finished import MANIFEST, ROOT_NAMES, lang_key
-        lib = Path(cfg["library_dir"])
-        man = _read_json(lib / MANIFEST) or {}
-        name = man.get("root") or ROOT_NAMES[lang_key(settings_mod.effective_language(cfg))]
-        return {"path": str(lib / name), "songs": {k: v.get("folder") for k, v in (man.get("songs") or {}).items()},
-                "last": ctx.finished.last}
+        places, songs = [], {}
+        for lib in ctx.libraries.roots():
+            man = _read_json(lib / MANIFEST) or {}
+            name = man.get("root") or ROOT_NAMES[lang_key(settings_mod.effective_language(cfg))]
+            places.append(lib / name)
+            for k, v in (man.get("songs") or {}).items():
+                songs.setdefault(k, (lib / name, v.get("folder")))
+        return {"path": str(places[0]), "songs": {k: f for k, (_, f) in songs.items()},
+                "song_paths": {k: str(p / f) for k, (p, f) in songs.items() if f}, "last": ctx.finished.last}
 
     @app.post("/api/finished/open")
     async def finished_open(request: Request):
@@ -305,9 +399,9 @@ def create_app(paths: Paths, *, port: int, request_shutdown: Callable[[], None] 
         await run_in_threadpool(ctx.finished.run_now)
         info = finished_status()
         target = Path(info["path"])
-        folder = info["songs"].get(str(body.get("song_id") or ""))
-        if folder and (target / folder).is_dir():
-            target = target / folder
+        folder = info["song_paths"].get(str(body.get("song_id") or ""))
+        if folder and Path(folder).is_dir():
+            target = Path(folder)
         if not target.is_dir():
             return err("file_not_found", 404)
         if os.name != "nt":

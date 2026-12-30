@@ -97,6 +97,10 @@ class Library:
     def song_dir(self, song_id: str) -> Path:
         return self._song_dir(song_id)
 
+    def root_of(self, song_id: str) -> Path:
+        """The library folder this song is in (its takes are in <root>/recordings)."""
+        return self.root
+
     def recover_interrupted_imports(self) -> int:
         """At start-up (no import can be running): a re-import that stopped between moving the old source
         aside and putting the new one in place left source.old without source; put it back. Same rule as
@@ -190,8 +194,46 @@ class Library:
             if not (folder / "song.json").is_file():
                 raise LibraryError("song_not_found", 404)
             # Safety: the folder must really be inside <library>/songs.
-            if folder.resolve().parent != self.songs_dir.resolve():
+            if folder.resolve().parent != (self.root_of(song_id) / "songs").resolve():
                 raise LibraryError("invalid_song_id")
             trash = folder.with_name(folder.name + ".deleting")
             atomic_replace(folder, trash, allow_copy_fallback=False)
             shutil.rmtree(trash, ignore_errors=True)
+
+
+class MultiLibrary(Library):
+    """The main library and the external ones that are connected now, as one list. New songs go to the main
+    library. A song that is in two of them (a copied library) is shown once, the main library's."""
+
+    def __init__(self, roots: list[Path], ids: dict[str, str]):
+        super().__init__(roots[0])
+        self.roots = roots
+        self._ids = ids          # folder -> id of the external library
+
+    def root_of(self, song_id: str) -> Path:
+        if not SONG_ID_RE.match(song_id or ""):
+            raise LibraryError("invalid_song_id")
+        for root in self.roots:
+            try:
+                if (root / "songs" / song_id / "song.json").is_file():
+                    return root
+            except OSError:      # the drive was just pulled out
+                continue
+        # its drive may be unplugged: never a folder of that name in the main library instead
+        raise LibraryError("song_not_found", 404)
+
+    def _song_dir(self, song_id: str) -> Path:
+        return self.root_of(song_id) / "songs" / song_id
+
+    def list(self) -> list[dict[str, Any]]:
+        songs: dict[str, dict[str, Any]] = {}
+        for root in self.roots:
+            try:
+                found = Library(root).list()
+            except OSError:
+                if root == self.root:
+                    raise
+                continue         # the drive was just pulled out
+            for song in found:
+                songs.setdefault(song["song_id"], {**song, "external": self._ids.get(str(root), "")})
+        return sorted(songs.values(), key=lambda s: s.get("created_at", 0), reverse=True)

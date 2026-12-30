@@ -11,6 +11,7 @@ from . import settings as settings_mod
 from .childenv import child_env
 from .jobs import JobQueue, JobSpec
 from .library import Library
+from .library_drive import Libraries, SongMove
 from .paths import Paths
 
 
@@ -21,15 +22,26 @@ class Context:
         # workspaces register callables returning what they are busy with outside the job queue
         # (e.g. sing & record's native microphone); shutdown asks before stopping those
         self.busy_hooks: list = []
+        self.libraries = Libraries(paths)
+        self.move = SongMove(self.libraries, self.work_in_progress)
         self._lock = threading.Lock()
         # song_id -> set of job ids that touch the song (prevents deleting a busy song)
         self._song_jobs: dict[str, set[str]] = {}
         # (song_id, dedupe key) -> job id (avoid running the same work twice at once)
         self._dedupe: dict[tuple[str, str], str] = {}
 
+    def work_in_progress(self) -> list[Any]:
+        busy: list[Any] = list(self.jobs.active())
+        for hook in self.busy_hooks:
+            try:
+                busy += list(hook() or [])
+            except Exception:  # noqa: BLE001
+                pass
+        return busy
+
     # ---------- library ----------
     def library(self) -> Library:
-        return Library(Path(settings_mod.load(self.paths)["library_dir"]))
+        return self.libraries.library()
 
     def settings(self) -> dict[str, Any]:
         return settings_mod.load(self.paths)

@@ -340,6 +340,82 @@ class RecordingArchive:
         _bump_rev(self.root)
 
 
+class MultiArchive:
+    """The recording folders of all connected libraries as one archive (the first is the main library's).
+    A take stays in the library of its song; `home` tells which root that is for a new one."""
+
+    def __init__(self, roots: list[Path], home=None):
+        self.parts = [RecordingArchive(r) for r in roots]
+        self.root = self.parts[0].root
+        self.home = home or (lambda video_id: None)
+
+    def roots(self) -> list[Path]:
+        return [a.root for a in self.parts]
+
+    def ready(self) -> None:
+        for a in self.parts:
+            a.ready()
+
+    def deleted(self) -> set[str]:
+        return {i for a in self.parts for i in a.deleted()}
+
+    def _of(self, rec_id: str) -> RecordingArchive:
+        for a in self.parts:
+            if a.dir(rec_id).exists():
+                return a
+        return self.parts[0]
+
+    def list_encoded(self, cache=None) -> tuple[bytes, list[bytes], bytes]:
+        if len(self.parts) == 1:
+            return self.parts[0].list_encoded(cache)
+        deleted, records, head = self.deleted(), {}, b""
+        for a in self.parts:
+            first, items, _ = a.list_encoded(cache)
+            head = head or first
+            for item in items:
+                rec = json.loads(item)
+                if rec["id"] not in deleted:
+                    records.setdefault(rec["id"], (rec["created"], item))
+        rows = sorted(records.values(), key=lambda r: r[0], reverse=True)
+        tail = f'],"deleted":{json.dumps(sorted(deleted), ensure_ascii=False, separators=(",", ":"))}}}'.encode("utf-8")
+        return head, [item for _, item in rows], tail
+
+    def import_bundle(self, rec_id: str, bundle: Path) -> dict[str, Any]:
+        if rec_id in self.deleted():
+            raise ArchiveError("這筆錄音已刪除，不能從舊副本自動搬回。")
+        arc = self._of(rec_id)
+        if len(self.parts) > 1 and not arc.dir(rec_id).exists():
+            root = self.home(_bundle_video(bundle))
+            arc = next((a for a in self.parts if root and a.root == Path(root).resolve()), arc)
+        return arc.import_bundle(rec_id, bundle)
+
+    def update(self, rec_id: str, value: Any) -> dict[str, Any]:
+        return self._of(rec_id).update(rec_id, value)
+
+    def patch(self, rec_id: str, changes: Any) -> dict[str, Any]:
+        return self._of(rec_id).patch(rec_id, changes)
+
+    def audio(self, rec_id: str, track: str) -> tuple[Path, str]:
+        return self._of(rec_id).audio(rec_id, track)
+
+    def save_mp3(self, rec_id: str, source: Path) -> dict[str, Any]:
+        return self._of(rec_id).save_mp3(rec_id, source)
+
+    def delete(self, rec_id: str) -> None:
+        self._of(rec_id).delete(rec_id)
+
+
+def _bundle_video(bundle: Path) -> str:
+    """The videoId in the metadata of a bundle ("" when it cannot be read; import_bundle reports that)."""
+    try:
+        with open(bundle, "rb") as fh:
+            n = int.from_bytes(fh.read(4), "little")
+            meta = json.loads(fh.read(min(n, MAX_META)).decode("utf-8"))
+        return str(meta.get("videoId") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def sniff_format(head: bytes) -> str | None:
     if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
         return "wav"

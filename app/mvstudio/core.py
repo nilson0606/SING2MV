@@ -57,6 +57,8 @@ SLUG_RE = re.compile(rf"^({SONG_ID})_([a-z0-9][a-z0-9_-]{{0,39}})$")
 # configuration (set by the server / the render worker)
 # ---------------------------------------------------------------------------
 LIBRARY_ROOT: Path = Path(".")
+OTHER_ROOTS: List[Path] = []     # external libraries that are connected now
+HAS_EXTERNAL = False             # there are external libraries, connected or not
 BRAND: Dict[str, str] = {"singer": "", "studio": "", "lang": "zh"}
 PROGRESS_HOOK: Callable[[bool, str, int, str, str], None] = lambda *a: None
 CANCEL_REQUESTED = False
@@ -86,9 +88,11 @@ def _render_workers() -> int:
 
 
 def configure(library_root: Any, singer: str = "", studio: str = "", lang: str = "zh",
-              progress: Optional[Callable[[bool, str, int, str, str], None]] = None) -> None:
-    global LIBRARY_ROOT, FFMPEG, FFPROBE, PROGRESS_HOOK
+              progress: Optional[Callable[[bool, str, int, str, str], None]] = None,
+              other_roots: Any = (), has_external: bool = False) -> None:
+    global LIBRARY_ROOT, OTHER_ROOTS, HAS_EXTERNAL, FFMPEG, FFPROBE, PROGRESS_HOOK
     LIBRARY_ROOT = Path(library_root)
+    OTHER_ROOTS, HAS_EXTERNAL = [Path(r) for r in other_roots], bool(has_external)
     BRAND.update({"singer": str(singer or "").strip(), "studio": str(studio or "").strip(),
                   "lang": "en" if lang == "en" else "zh"})
     FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
@@ -252,8 +256,25 @@ def parse_slug(slug: str) -> Tuple[str, str]:
     return m.group(1), m.group(2)
 
 
+def library_roots() -> List[Path]:
+    return [LIBRARY_ROOT, *OTHER_ROOTS]
+
+
 def song_dir(song_id: str) -> Path:
+    if HAS_EXTERNAL:      # the same rule as library.MultiLibrary
+        for root in library_roots():
+            try:
+                if (root / "songs" / song_id / "song.json").is_file():
+                    return root / "songs" / song_id
+            except OSError:       # the drive was just pulled out
+                continue
+        raise ProjectNotFound("找不到這首歌；它所在的外接硬碟可能未連接")
     return LIBRARY_ROOT / "songs" / song_id
+
+
+def in_library(path: Path) -> bool:
+    """The (resolved) path is in the songs folder of a library that is connected now."""
+    return any(path.is_relative_to((root / "songs").resolve()) for root in library_roots())
 
 
 def project_dir(slug: str) -> str:
@@ -363,9 +384,24 @@ def build_youtube_description_draft(proj: Dict[str, Any]) -> str:
     return "\n".join(lines).strip()
 
 
+def _moved_path(sid: str, value: str) -> str:
+    """A full path into this song's folder from before the song was moved to another library, or before its
+    drive got another letter (an open page may still send it): the same file where the song is now."""
+    p = Path(value)
+    if not p.is_absolute() or p.exists():
+        return value
+    parts = re.split(r"[\\/]", value)
+    for i in range(len(parts) - 2):
+        if parts[i] == "songs" and parts[i + 1] == sid and ".." not in parts[i + 2:]:
+            now = song_dir(sid).joinpath(*parts[i + 2:])
+            return str(now) if now.is_file() else value
+    return value
+
+
 def _abs_audio(sid: str, value: str) -> str:
     if not value:
         return ""
+    value = _moved_path(sid, value)
     p = Path(value)
     return str(p if p.is_absolute() else song_dir(sid) / p)
 
@@ -373,6 +409,7 @@ def _abs_audio(sid: str, value: str) -> str:
 def _rel_audio(sid: str, value: str) -> str:
     if not value:
         return ""
+    value = _moved_path(sid, value)
     try:
         return Path(value).resolve().relative_to(song_dir(sid).resolve()).as_posix()
     except (ValueError, OSError):
@@ -392,6 +429,7 @@ def _director_paths(proj: Dict[str, Any], sid: str, *, storing: bool) -> None:
         if not isinstance(value, str) or not value:
             return value
         if storing and Path(value).is_absolute():
+            value = _moved_path(sid, value)
             try:
                 return "./" + Path(value).resolve().relative_to(root).as_posix()
             except (OSError, ValueError, RuntimeError):
@@ -462,16 +500,22 @@ def load_project_dict(slug: str) -> Dict[str, Any]:
 
 def list_project_slugs() -> List[str]:
     out = []
-    songs = LIBRARY_ROOT / "songs"
-    if not songs.is_dir():
-        return out
-    for sd in songs.iterdir():
-        mv = sd / "mv"
-        if not re.fullmatch(SONG_ID, sd.name) or not mv.is_dir():
+    seen = set()
+    for songs in (root / "songs" for root in library_roots()):
+        if not songs.is_dir():
             continue
-        for pd in mv.iterdir():
-            if NAME_RE.match(pd.name) and (pd / "project.json").is_file():
-                out.append(f"{sd.name}_{pd.name}")
+        for sd in songs.iterdir():
+            mv = sd / "mv"
+            if not re.fullmatch(SONG_ID, sd.name) or sd.name in seen:
+                continue
+            if HAS_EXTERNAL and not (sd / "song.json").is_file():
+                continue
+            seen.add(sd.name)
+            if not mv.is_dir():
+                continue
+            for pd in mv.iterdir():
+                if NAME_RE.match(pd.name) and (pd / "project.json").is_file():
+                    out.append(f"{sd.name}_{pd.name}")
     return sorted(out)
 
 

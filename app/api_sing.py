@@ -759,40 +759,46 @@ def router(ctx: Context) -> APIRouter:
         return {"cleared": True}
 
     # ------------------------------------------------------------ recordings archive
-    from .sing_archive import RecordingArchive, ArchiveError, archive_rev, export_mp3
+    from .sing_archive import MultiArchive, ArchiveError, archive_rev, export_mp3
     archive_lock = threading.Lock()
     mp3_lock = threading.Lock()
     list_cache: dict[tuple[str, str], tuple[Any, ...]] = {}
 
-    def archive_etag(arc: RecordingArchive) -> str:
+    def archive_etag(arc: MultiArchive) -> str:
         arc.ready()
-        try:
-            root_mtime = arc.root.stat().st_mtime_ns
-        except OSError:
-            root_mtime = 0
-        del_file = arc.root / ".deleted.json"
-        try:
-            dst = del_file.stat()
-            del_mtime, del_size = dst.st_mtime_ns, dst.st_size
-        except OSError:
-            del_mtime, del_size = 0, 0
-        rev = archive_rev(arc.root)
-        raw = f"{arc.root}|{root_mtime}|{del_mtime}|{del_size}|{rev}".encode("utf-8")
-        return f'"{hashlib.sha1(raw).hexdigest()[:20]}"'
+        raw = []
+        for root in arc.roots():
+            try:
+                root_mtime = root.stat().st_mtime_ns
+            except OSError:
+                root_mtime = 0
+            try:
+                dst = (root / ".deleted.json").stat()
+                del_mtime, del_size = dst.st_mtime_ns, dst.st_size
+            except OSError:
+                del_mtime, del_size = 0, 0
+            raw.append(f"{root}|{root_mtime}|{del_mtime}|{del_size}|{archive_rev(root)}")
+        return f'"{hashlib.sha1(chr(10).join(raw).encode("utf-8")).hexdigest()[:20]}"'
 
     def locked(fn, *args):
         with archive_lock:
             return fn(*args)
 
-    def invalidate_cache(arc: RecordingArchive, rec_id: str) -> None:
-        list_cache.pop((str(arc.root), rec_id), None)
+    def invalidate_cache(arc: MultiArchive, rec_id: str) -> None:
+        for root in arc.roots():
+            list_cache.pop((str(root), rec_id), None)
 
-    def archive() -> RecordingArchive:
-        return RecordingArchive(library_root() / "recordings")
+    def home(video_id: str) -> Path | None:
+        """The recordings folder of the library this song is in."""
+        song = song_for_video(video_id)
+        return ctx.library().root_of(song["song_id"]) / "recordings" if song else None
 
-    def check_root(request: Request, arc: RecordingArchive) -> None:
+    def archive() -> MultiArchive:
+        return MultiArchive([root / "recordings" for root in ctx.libraries.roots()], home)
+
+    def check_root(request: Request, arc: MultiArchive) -> None:
         root = request.query_params.get("root")
-        if root is not None and root != str(arc.root):
+        if root is not None and root not in map(str, arc.roots()):
             raise ArchiveError("歌曲庫位置已變更，請重新整理錄音清單。")
 
     @r.get("/sr/recordings")

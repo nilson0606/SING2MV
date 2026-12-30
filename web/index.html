@@ -37,6 +37,7 @@
 
 <main>
   <div id="version-banner" class="banner warn hidden"></div>
+  <div id="library-banner" aria-live="polite"></div>
 
   <!-- HOME -->
   <section class="page" id="page-home">
@@ -165,6 +166,10 @@
         <dt data-i18n="set.library_dir">歌曲庫位置</dt>
         <dd class="row"><input type="text" id="set-library" style="flex:1 1 300px;min-width:0"><button class="btn" id="set-library-pick" data-i18n="set.library_pick">選擇資料夾…</button><button class="btn hidden" id="set-library-pick-cancel" data-i18n="set.library_pick_cancel">取消資料夾選擇</button><button class="btn" id="set-library-save" data-i18n="common.save">儲存</button></dd>
         <dd class="muted small" data-i18n="set.library_hint">歌曲、分軌、錄音、翻唱和 MV 都存在這裡。請選專用資料夾（不能是磁碟根目錄）；有工作進行中時不能更換。換位置不會搬動或刪除舊位置的檔案。</dd>
+        <dt data-i18n="ext.title">外接歌庫</dt>
+        <dd class="muted small" data-i18n="ext.hint" style="margin-top:0"></dd>
+        <dd><div class="list" id="ext-list"></div></dd>
+        <dd class="row"><input type="text" id="ext-dir" data-i18n-placeholder="ext.placeholder" data-i18n-aria="ext.title" style="flex:1 1 300px;min-width:0"><button class="btn" id="ext-pick" data-i18n="set.library_pick">選擇資料夾…</button><button class="btn hidden" id="ext-pick-cancel" data-i18n="set.library_pick_cancel">取消資料夾選擇</button><button class="btn" id="ext-add" data-i18n="ext.add">加入</button><button class="btn primary" id="ext-move" data-i18n="ext.move" disabled>搬移歌曲…</button></dd>
         <dt data-i18n="set.singer">翻唱者名稱</dt>
         <dd class="row"><input type="text" id="set-singer" maxlength="80"></dd>
         <dt data-i18n="set.studio">工作室名稱</dt>

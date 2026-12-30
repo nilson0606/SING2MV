@@ -191,6 +191,7 @@ async function loadStatus(first = false) {
       banner.classList.add('hidden');
     }
     renderStatus();
+    bus.dispatchEvent(new CustomEvent('status', { detail: status }));
   } catch (err) {
     if (first) setLanguage('zh-TW');
   }
@@ -368,18 +369,22 @@ async function loadSettings() {
     bus.dispatchEvent(new CustomEvent('settings', { detail: s }));
   } catch (err) { toast(errorText(err), true); }
 }
-$('#set-library-pick').addEventListener('click', async () => {
-  const cancelBtn = $('#set-library-pick-cancel');
-  cancelBtn.classList.remove('hidden');
-  $('#set-library-pick').disabled = true;
-  try {
-    const res = await api.post('/api/settings/pick-library', {});
-    if (res.path) $('#set-library').value = res.path;
-  } catch (err) { toast(errorText(err), true); }
-  cancelBtn.classList.add('hidden');
-  $('#set-library-pick').disabled = false;
-});
-$('#set-library-pick-cancel').addEventListener('click', () => { api.post('/api/settings/pick-library/cancel', {}).catch(() => {}); });
+function folderPicker(id, input) {
+  const pick = $(id), cancel = $(`${id}-cancel`);
+  pick.addEventListener('click', async () => {
+    cancel.classList.remove('hidden');
+    pick.disabled = true;
+    try {
+      const res = await api.post('/api/settings/pick-library', {});
+      if (res.path) $(input).value = res.path;
+    } catch (err) { toast(errorText(err), true); }
+    cancel.classList.add('hidden');
+    pick.disabled = false;
+  });
+  cancel.addEventListener('click', () => { api.post('/api/settings/pick-library/cancel', {}).catch(() => {}); });
+}
+folderPicker('#set-library-pick', '#set-library');
+folderPicker('#ext-pick', '#ext-dir');
 $('#set-library-save').addEventListener('click', async () => {
   try { await api.put('/api/settings', { library_dir: $('#set-library').value }); toast(t('common.saved')); await loadSettings(); bus.dispatchEvent(new Event('reload-songs')); }
   catch (err) { toast(errorText(err), true); }
@@ -389,6 +394,7 @@ $('#set-names-save').addEventListener('click', async () => {
   catch (err) { toast(errorText(err), true); }
 });
 
+bus.addEventListener('reload-settings', loadSettings);
 registerPage('jobs', { onShow: loadJobs });
 registerPage('settings', { onShow: loadSettings });
 registerPage('home', { onShow: () => { loadStatus(); renderHomeRecent(); } });
@@ -397,6 +403,7 @@ registerPage('home', { onShow: () => { loadStatus(); renderHomeRecent(); } });
 (async function start() {
   await loadStatus(true);
   await import('./library.js');
+  await import('./library-drive.js');
   await Promise.all([loadJobs(), loadSettings()]);
   bus.dispatchEvent(new Event('reload-songs'));
   let last = 'home';

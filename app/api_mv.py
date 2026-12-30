@@ -94,15 +94,13 @@ def router(ctx: Context) -> APIRouter:
         cfg = ctx.settings()
         lang = "en" if settings_mod.effective_language(cfg) == "en" else "zh"
         core.configure(cfg["library_dir"], cfg.get("cover_singer_name") or "", cfg.get("studio_name") or "", lang,
-                       progress=local_update)
+                       progress=local_update, other_roots=ctx.libraries.roots()[1:],
+                       has_external=bool(cfg["external_libraries"]))
         return cfg
 
     def brand() -> Dict[str, str]:
         return {"singer": core.BRAND["singer"], "studio": core.BRAND["studio"], "lang": core.BRAND["lang"],
                 "outro": core.default_outro(), "intro": core.default_intro()}
-
-    def songs_root() -> Path:
-        return core.LIBRARY_ROOT / "songs"
 
     def client_project(body: Dict[str, Any], slug: str) -> Dict[str, Any]:
         """A project sent back by the page: keep the edits, but paths always come from the slug."""
@@ -563,10 +561,12 @@ def router(ctx: Context) -> APIRouter:
             if len(rel.parts) < 2 or not re.fullmatch(core.SONG_ID, rel.parts[0]) or ".." in rel.parts:
                 return jerr(400, "專案檔案必須位於歌曲庫內")
             try:
-                root = songs_root().resolve()
+                root = core.song_dir(rel.parts[0]).parent.resolve()
                 asset = (root / rel).resolve()
                 if not asset.is_relative_to(root):
                     return jerr(400, "專案檔案必須位於歌曲庫內")
+            except ProjectNotFound as exc:
+                return jerr(400, str(exc))
             except (OSError, RuntimeError, ValueError):
                 return jerr(400, "專案檔案位置無效")
             src[key] = str(asset)
@@ -616,7 +616,8 @@ def router(ctx: Context) -> APIRouter:
         audio = str(src.get("audio_file") or "")
         if audio and os.path.isfile(audio):
             try:
-                Path(audio).resolve().relative_to(songs_root().resolve())
+                if not core.in_library(Path(audio).resolve()):
+                    raise ValueError
             except (ValueError, OSError):
                 # outside the library (e.g. the old AI_COVER_MV output): copy it into the project so the
                 # page can play it (only library files are served)
@@ -1170,7 +1171,7 @@ def router(ctx: Context) -> APIRouter:
             return jerr(404, str(exc))
         if not os.path.exists(proj.get("audio_file", "")):
             return jerr(500, f"MV 合成失敗：找不到指定的音源檔案：{proj.get('audio_file', '')}")
-        payload = {"slug": proj["slug"], "library_root": str(cfg["library_dir"]),
+        payload = {"slug": proj["slug"], "library_root": str(core.song_dir(proj["song_id"]).parent.parent),
                    "brand": {"singer": core.BRAND["singer"], "studio": core.BRAND["studio"], "lang": core.BRAND["lang"]}}
         jid = start_job("mv_render", "mv_render.py", payload, f"MV: {proj.get('title') or proj['name']}",
                         proj["song_id"], 4 * 3600)
@@ -2413,7 +2414,8 @@ def router(ctx: Context) -> APIRouter:
         configure()
         try:
             p = Path(path).resolve()
-            p.relative_to(songs_root().resolve())
+            if not core.in_library(p):
+                raise ValueError
         except (ValueError, OSError):
             return jerr(403, "只能開啟歌曲庫裡的檔案")
         ext = p.suffix.lower()
