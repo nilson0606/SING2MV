@@ -213,6 +213,7 @@ const storageMap = new Map();
 globalThis.localStorage = {
   getItem: (k) => storageMap.has(k) ? storageMap.get(k) : null,
   setItem: (k, v) => storageMap.set(k, String(v)),
+  removeItem: (k) => storageMap.delete(k),
   key: (i) => [...storageMap.keys()][i] ?? null,
   get length() { return storageMap.size; },
 };
@@ -231,6 +232,18 @@ assert.equal(draft.parts.length, 10);
 storageMap.set(`karaoke.segment-draft.v1.${ref.cacheId}`, JSON.stringify({ ...draft, undoHistory: [], savedAt: Date.now() }));
 storageMap.set(`karaoke.segment-selection.v1.${ref.cacheId}`, draft.parts[8].id); // 9th segment
 
+// the drafts of earlier versions are in the browser; the song's file is the only copy after that
+const files = new Map();
+const request = async (route, { method = 'GET', body } = {}) => {
+  const [, id, base = '0'] = /^\/library\/([^/]+)\/segments(?:\?base=(\d+))?$/.exec(route);
+  if (method === 'GET') return { json: async () => ({ draft: files.get(id) || null, siblings: [] }) };
+  const next = JSON.parse(await body.text());
+  if (String(files.get(id)?.savedAt || 0) !== base) return { json: async () => ({ saved: false, conflict: true }) };
+  files.set(id, next);
+  return { json: async () => ({ saved: true }) };
+};
+const settled = () => new Promise((r) => setTimeout(r, 20));
+
 const ui = createSegmentRecording({
   reference: () => ref,
   canEnter: () => true,
@@ -242,7 +255,7 @@ const ui = createSegmentRecording({
   stopMic: async () => {},
   loadStem: async () => new ArrayBuffer(0),
   recording: {
-    store: { list: async () => [] },
+    store: { list: async () => [], request },
     balanceSettings: () => ({ manual: false, voice: 75, backing: 45 }),
     setBalanceSettings: () => {},
     clearPreview: () => {},
@@ -254,6 +267,9 @@ const ui = createSegmentRecording({
 });
 
 ui.referenceChanged();
+await settled();
+assert.equal(files.get(ref.cacheId).parts.length, 10);
+assert.equal([...storageMap.keys()].filter((k) => k.startsWith('karaoke.segment-')).length, 0, 'nothing stays in the browser');
 ui.enter();
 
 const blocks = () => byId.get('segment-timeline').children.filter((c) => c.classList.contains('segment-block'));
@@ -982,5 +998,51 @@ assert.ok(!coversSegment({ start: 55, end: 90 }, { start: 30, end: 60 }));
 // other keys and whole-song takes are left alone
 assert.equal(recoverSegmentDraft(rows.map((r) => ({ ...r, post: { reference: { cacheId: 'other' } } })), now), null);
 assert.equal(recoverSegmentDraft([today], now), null);
+"""
+    )
+
+
+def test_segment_drafts_are_saved_in_order_and_never_lost() -> None:
+    _run_node(
+        r"""
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const { SegmentDrafts } = await import(pathToFileURL(path.join(process.argv[1], 'segment-drafts.mjs')).href);
+const files = new Map(), local = new Map(); let down = false, posts = 0;
+const request = async (route, { method = 'GET', body } = {}) => {
+  if (down) throw Error('offline');
+  const [, id, base = '0'] = /^\/library\/([^/]+)\/segments(?:\?base=(\d+))?$/.exec(route);
+  if (id === 'away') throw Error('drive unplugged');
+  if (method === 'GET') return { json: async () => ({ draft: files.get(id) || null }) };
+  posts++;
+  if (String(files.get(id)?.savedAt || 0) !== base) return { json: async () => ({ saved: false, conflict: true }) };
+  files.set(id, JSON.parse(await body.text()));
+  return { json: async () => ({ saved: true }) };
+};
+const storage = { getItem: (k) => local.get(k) ?? null, removeItem: (k) => local.delete(k), key: (i) => [...local.keys()][i] ?? null, get length() { return local.size; } };
+const states = [], make = () => new SegmentDrafts({ request, storage, retryMs: 20, onState: (id, s) => states.push(s.state) });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const old = 'karaoke.segment-draft.v1.';
+local.set(old + 'a', JSON.stringify({ parts: ['a'], savedAt: 5 }));
+local.set(old + 'b', JSON.stringify({ parts: ['old'], savedAt: 5 })); files.set('b', { parts: ['newer'], savedAt: 9 });
+local.set(old + 'away', JSON.stringify({ parts: ['x'], savedAt: 5 }));
+const one = make();
+assert.deepEqual((await one.load('a')).draft.parts, ['a']);
+assert.deepEqual((await one.load('b')).draft.parts, ['newer']);
+assert.deepEqual([...local.keys()], [old + 'away'], 'only the one that could not be moved stays');
+
+// the last state wins, also when the file cannot be written for a while
+down = true; one.save('a', { parts: ['1'] }); one.save('a', { parts: ['2'] }); await wait(5);
+assert.ok(one.unsaved && states.includes('waiting'));
+assert.deepEqual((await one.load('a')).draft.parts, ['2'], 'the state on screen, not the older file');
+down = false; await wait(60);
+assert.ok(!one.unsaved); assert.deepEqual(files.get('a').parts, ['2']);
+
+// two windows: the one that is behind does not overwrite
+const two = make(); await two.load('a');
+one.save('a', { parts: ['one'] }); await wait(10);
+two.save('a', { parts: ['two'] }); await wait(10);
+assert.deepEqual(files.get('a').parts, ['one']); assert.equal(states.at(-1), 'conflict');
 """
     )

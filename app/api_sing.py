@@ -453,10 +453,18 @@ def router(ctx: Context) -> APIRouter:
         return {"songs": rows}
 
     # The boundaries of segment recording, kept with the song so that they go where it goes (another computer, an
-    # external drive). The page works on its own copy in the browser and sends every change here.
+    # external drive). This file is the only copy. `base` is the savedAt the page last saw: a page that works on an
+    # older state must not overwrite what another window saved.
     def segments_file(cache_id: str) -> Path | None:
         found = ref_dir(cache_id)
         return found[0].parent / ".segments" / f"{cache_id}.json" if found else None
+
+    def read_segments(f: Path) -> dict[str, Any] | None:
+        try:
+            draft = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return draft if isinstance(draft, dict) else None
 
     @r.get("/sr/library/{cache_id}/segments")
     def library_segments(cache_id: str, request: Request):
@@ -465,11 +473,13 @@ def router(ctx: Context) -> APIRouter:
         f = segments_file(cache_id)
         if f is None:
             return json_err(400, "無效的本機歌曲。")
-        try:
-            draft = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            draft = None
-        return {"draft": draft if isinstance(draft, dict) else None}
+        draft = read_segments(f)
+        if draft:
+            return {"draft": draft}
+        # none yet: those of the same song version in other keys, whose boundaries can be taken over
+        base = cache_id.split("_key_")[0]
+        others = [read_segments(o) for o in sorted(f.parent.glob(f"{base}*.json"))] if f.parent.is_dir() else []
+        return {"draft": None, "siblings": [{k: v for k, v in o.items() if k != "undoHistory"} for o in others if o]}
 
     @r.post("/sr/library/{cache_id}/segments")
     async def library_save_segments(cache_id: str, request: Request):
@@ -485,8 +495,14 @@ def router(ctx: Context) -> APIRouter:
         parts = draft.get("parts")
         if draft.get("version") != 1 or draft.get("key") != cache_id or not isinstance(parts, list) or not parts:
             return json_err(400, "分段草稿格式無效。")
-        f.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_write(f, json.dumps(draft, ensure_ascii=False).encode("utf-8"))
+        kept = read_segments(f)
+        if str((kept or {}).get("savedAt") or 0) != (request.query_params.get("base") or "0"):
+            return {"saved": False, "conflict": True}
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write(f, json.dumps(draft, ensure_ascii=False).encode("utf-8"))
+        except OSError as exc:
+            return json_err(500, str(exc))
         return {"saved": True}
 
     @r.get("/sr/library/{cache_id}/{asset}")

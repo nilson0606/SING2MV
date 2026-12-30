@@ -324,7 +324,9 @@ export const messages = {
   "播放／暫停影片": "Play / Pause video",
   "在此分段": "Split here",
   "復原分界": "Undo split",
-  "已讀取跟著歌曲保存的分段。": "Loaded the segments saved with the song.",
+  "正在讀取這首歌的分段…": "Reading the segments of this song…",
+  "分段還沒存到歌曲資料夾，會自動再試，請先不要關閉視窗：": "The segments are not saved in the song folder yet. Trying again; please keep this window open:",
+  "無法讀取這首歌的分段，會自動再試；剛更新過的話，請關閉 SING2MV 再開啟：": "The segments of this song could not be read. Trying again; after an update, close SING2MV and open it again:",
   "找回以前的分段": "Bring back the earlier segments",
   "尚未選定歌曲": "No song selected",
   "演唱時帶唱": "Guide vocals while singing",
@@ -3802,6 +3804,8 @@ export const templates = [
       0
     ]
   ],
+  ["分段還沒存到歌曲資料夾，會自動再試，請先不要關閉視窗：{0}", "The segments are not saved in the song folder yet. Trying again; please keep this window open: {0}", [0]],
+  ["無法讀取這首歌的分段，會自動再試；剛更新過的話，請關閉 SING2MV 再開啟：{0}", "The segments of this song could not be read. Trying again; after an update, close SING2MV and open it again: {0}", [0]],
   ["找到以前的分段錄音，和現在的分界不同：{0} 段。", "Earlier segment takes were found, recorded with other boundaries: {0} segments.", []],
   ["已找回以前的分段：{0} 段，錄音版本可在各段挑選。按「復原分界」可回到剛才的分界。", "Earlier segments are back: {0} segments; choose the takes in each. Press “Undo split” to return to the boundaries you had.", []],
   ["其他分界錄的（{0}–{1}）· {2} · {3} 秒", "Recorded with other boundaries ({0}–{1}) · {2} · {3} s", []],

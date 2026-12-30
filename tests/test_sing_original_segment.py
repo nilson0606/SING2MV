@@ -59,11 +59,14 @@ def test_segment_boundaries_are_kept_with_the_song(client):
     h = {"X-Karaoke-Token": client.get("/sr/session").json()["token"]}
     url = f"/sr/library/{full_id}/segments"
     assert client.get(url).status_code == 403
-    assert client.get(url, headers=h).json() == {"draft": None}
+    assert client.get(url, headers=h).json() == {"draft": None, "siblings": []}
     draft = {"version": 1, "key": full_id, "duration": 90, "parts": [{"id": "a", "name": "副歌", "start": 0, "end": 90}], "savedAt": 5}
     assert client.post(url, headers=h, json=draft).json() == {"saved": True}
     assert client.get(url, headers=h).json() == {"draft": draft}
-    assert client.get(f"/sr/library/{key_id}/segments", headers=h).json() == {"draft": None}     # each key has its own
+    # each key has its own; one without gets to know those of the others
+    assert client.get(f"/sr/library/{key_id}/segments", headers=h).json() == {"draft": None, "siblings": [draft]}
+    assert client.post(url, headers=h, json={**draft, "savedAt": 6}).json() == {"saved": False, "conflict": True}
+    assert client.post(url + "?base=5", headers=h, json={**draft, "savedAt": 6}).json() == {"saved": True}
     assert client.post(url, headers=h, json={**draft, "key": key_id}).status_code == 400
     assert client.post(url, headers=h, json={"version": 1, "key": full_id, "parts": []}).status_code == 400
     lib = client.app.state.ctx.library()
