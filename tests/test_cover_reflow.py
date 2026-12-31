@@ -336,9 +336,12 @@ def test_manifest_reflow_svc_schema():
     assert rf["munch_version"] == "4.0.0"
     voc = rf["vocoder"]
     assert voc["name"] == "nsf_hifigan_20221211"
+    assert "CC BY-NC-SA 4.0" in voc["license"] and "MIT" not in voc["license"]
+    assert voc["license_url"] == "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+    assert voc["homepage"] == "https://openvpi.github.io/vocoders/"
     assert isinstance(voc["size"], int) and voc["size"] > 0
     assert re.fullmatch(r"[0-9a-f]{64}", voc["sha256"])
-    for fname in ("config.json", "model"):
+    for fname in ("config.json", "model", "NOTICE.txt", "NOTICE.zh-CN.txt"):
         fmeta = voc["files"][fname]
         assert isinstance(fmeta["size"], int) and fmeta["size"] > 0
         assert re.fullmatch(r"[0-9a-f]{64}", fmeta["sha256"])
@@ -457,3 +460,7 @@ def test_docs_mention_reflow_and_colab():
         assert "ReFlow_VAE_SVC_Train.ipynb" in txt, rel
     tp = (REPO / "THIRD_PARTY.md").read_text(encoding="utf-8")
     assert "ReFlow-VAE-SVC" in tp and "NSF-HiFiGAN" in tp and "munch" in tp
+    assert "creativecommons.org/licenses/by-nc-sa/4.0/" in tp
+    assert "OpenVPI Team" in tp and "花儿不哭" in tp
+    nsf_row = next(ln for ln in tp.splitlines() if ln.startswith("| NSF-HiFiGAN"))
+    assert "CC BY-NC-SA 4.0" in nsf_row and "MIT" not in nsf_row
