@@ -318,9 +318,142 @@ def test_api_level_and_i18n_parity():
         "cover.reflow_tune", "cover.reflow_step", "cover.reflow_step_hint",
         "cover.reflow_method", "cover.reflow_method.euler", "cover.reflow_method.rk4",
         "cover.reflow_threshold", "cover.reflow_threshold_hint",
-        "cover.reflow_missing", "cover.upload_config",
+        "cover.reflow_missing", "cover.upload_config", "cover.train_reflow_note",
         "err.reflow_missing", "err.reflow_failed", "err.no_config_file",
     )
     for k in keys:
         assert f'"{k}"' in zh, f"Missing zh-TW key: {k}"
         assert f'"{k}"' in en, f"Missing en key: {k}"
+
+
+def test_manifest_reflow_svc_schema():
+    m = json.loads((REPO / "installer" / "manifest.json").read_text(encoding="utf-8"))
+    rf = m["reflow_svc"]
+    assert re.fullmatch(r"[0-9a-f]{40}", rf["commit"])
+    assert rf["url"].endswith(f"{rf['commit']}.zip")
+    assert isinstance(rf["size"], int) and rf["size"] > 0
+    assert re.fullmatch(r"[0-9a-f]{64}", rf["sha256"])
+    assert rf["munch_version"] == "4.0.0"
+    voc = rf["vocoder"]
+    assert voc["name"] == "nsf_hifigan_20221211"
+    assert isinstance(voc["size"], int) and voc["size"] > 0
+    assert re.fullmatch(r"[0-9a-f]{64}", voc["sha256"])
+    for fname in ("config.json", "model"):
+        fmeta = voc["files"][fname]
+        assert isinstance(fmeta["size"], int) and fmeta["size"] > 0
+        assert re.fullmatch(r"[0-9a-f]{64}", fmeta["sha256"])
+
+
+def test_install_patch_reflow_svc_idempotent_and_steps_order(tmp_path):
+    import py_compile
+    from installer import install
+
+    # Synthetic upstream layout matching pinned ReFlow-VAE-SVC commit
+    (tmp_path / "reflow").mkdir()
+    (tmp_path / "encoder" / "rmvpe").mkdir(parents=True)
+    (tmp_path / "nsf_hifigan").mkdir()
+
+    (tmp_path / "reflow" / "extractors.py").write_text(
+        "import os\nimport torch\nimport pyworld as pw\nimport parselmouth\n"
+        "import torchcrepe\nimport resampy\nfrom fairseq import checkpoint_utils\n"
+        "from transformers import HubertModel, Wav2Vec2FeatureExtractor\n"
+        "F0_KERNEL = {}\n"
+        "class F0_Extractor:\n"
+        "    def __init__(self, f0_extractor, sample_rate = 44100, hop_size = 512, f0_min = 65, f0_max = 800):\n"
+        "        if 'rmvpe' not in F0_KERNEL :\n"
+        "                from encoder.rmvpe import RMVPE\n"
+        "                F0_KERNEL['rmvpe'] = RMVPE('pretrain/rmvpe/model.pt', hop_length=160)\n"
+        "            self.rmvpe = F0_KERNEL['rmvpe']\n"
+        "class Audio2ContentVec768L12():\n"
+        "    def __init__(self, path):\n        pass\n"
+        "class OtherClass:\n    pass\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "encoder" / "rmvpe" / "inference.py").write_text(
+        "def load(model, model_path):\n"
+        "        ckpt = torch.load(model_path)\n"
+        "        model.load_state_dict(ckpt['model'], strict=False)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "reflow" / "vocoder.py").write_text(
+        "def load_model_vocoder(\n        model_path,\n        device='cpu'):\n"
+        '    with open(config_file, "r") as config:\n        pass\n'
+        "    vocoder = Vocoder(args.vocoder.type, args.vocoder.ckpt, device=device)\n"
+        "    ckpt = torch.load(model_path, map_location=torch.device(device))\n"
+        "    x = self.reflow_model(infer=infer, x_start=x, x_end=gt_spec, cond=cond, infer_step=infer_step, method='euler', use_tqdm=True)\n"
+        "    y = self.reflow_model(infer=infer, method='euler', use_tqdm=True)\n"
+        "    z = self.reflow_model(infer=infer, method='euler', use_tqdm=True)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "nsf_hifigan" / "models.py").write_text(
+        "def load(model_path, config_file, device):\n"
+        "    cp_dict = torch.load(model_path, map_location=device)\n"
+        "    with open(config_file) as f:\n        return f.read()\n",
+        encoding="utf-8",
+    )
+
+    install.patch_reflow_svc(tmp_path)
+    rels = (
+        "reflow/extractors.py",
+        "encoder/rmvpe/inference.py",
+        "reflow/vocoder.py",
+        "nsf_hifigan/models.py",
+    )
+    after_first = {r: (tmp_path / r).read_text(encoding="utf-8") for r in rels}
+    install.patch_reflow_svc(tmp_path)
+    after_second = {r: (tmp_path / r).read_text(encoding="utf-8") for r in rels}
+    assert after_first == after_second
+
+    assert "HubertModelWithFinalProj" in after_first["reflow/extractors.py"]
+    assert "local_files_only=True" in after_first["reflow/extractors.py"]
+    assert "REFLOW_RMVPE_PATH" in after_first["reflow/extractors.py"]
+    assert "weights_only=False" in after_first["encoder/rmvpe/inference.py"]
+    assert "vocoder_ckpt=None" in after_first["reflow/vocoder.py"]
+    assert "method='euler', use_tqdm=True" not in after_first["reflow/vocoder.py"]
+    assert "method=method, use_tqdm=use_tqdm" in after_first["reflow/vocoder.py"]
+    assert after_first["reflow/vocoder.py"].count("method=method, use_tqdm=False") == 2
+    assert 'encoding="utf-8"' in after_first["nsf_hifigan/models.py"]
+    for r in ("encoder/rmvpe/inference.py", "reflow/vocoder.py", "nsf_hifigan/models.py"):
+        py_compile.compile(str(tmp_path / r), doraise=True)
+
+    step_names = [n for n, _, _ in install.STEPS]
+    assert (
+        step_names.index("applio_embedders")
+        < step_names.index("reflow_svc")
+        < step_names.index("bytecode")
+        < step_names.index("selfcheck")
+    )
+
+
+def test_colab_notebook_valid_and_generic():
+    import ast
+
+    nb_path = REPO / "tools" / "colab" / "ReFlow_VAE_SVC_Train.ipynb"
+    raw = nb_path.read_text(encoding="utf-8")
+    nb = json.loads(raw)
+    assert nb["nbformat"] == 4
+    assert len(nb["cells"]) == 6
+    code_count = 0
+    for i, cell in enumerate(nb["cells"]):
+        if cell["cell_type"] == "code":
+            code_count += 1
+            ast.parse("".join(cell["source"]), filename=f"cell_{i}.py")
+    assert code_count == 5
+    all_src = "\n".join("".join(c["source"]) for c in nb["cells"])
+    assert "0550d0efd84027e4547f698b49c58f19c52ab984" in all_src
+    assert "contentvec768l12_wavenet_768x30_attention.zip" in all_src
+    assert "dst_a.parent.mkdir(parents=True, exist_ok=True)" in all_src
+    assert 'MODEL_NAME = "My_Voice_ReFlow"' in all_src
+    assert "/content/drive/MyDrive/SING2MV_ReFlow" in all_src
+    low = all_src.lower()
+    for forbidden in ("@gmail.com", "d:\\", "e:\\", "seed-vc", "seed_vc", "c:\\users\\"):
+        assert forbidden not in low, f"Non-generic path or token in notebook: {forbidden}"
+
+
+def test_docs_mention_reflow_and_colab():
+    for rel in ("README.md", "README.zh-TW.md", "web/manual/manual.en.html", "web/manual/manual.zh-TW.html"):
+        txt = (REPO / rel).read_text(encoding="utf-8")
+        assert "ReFlow" in txt, rel
+        assert "ReFlow_VAE_SVC_Train.ipynb" in txt, rel
+    tp = (REPO / "THIRD_PARTY.md").read_text(encoding="utf-8")
+    assert "ReFlow-VAE-SVC" in tp and "NSF-HiFiGAN" in tp and "munch" in tp

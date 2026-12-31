@@ -315,10 +315,10 @@ a { color:var(--accent); }
 <p>打開 <b>AI 翻唱</b>（或在歌曲庫的歌曲上按 <b>AI 翻唱</b>），在上方選歌。左邊是設定，右邊是版本、音色模型與訓練。</p>
 <h3>製作翻唱</h3>
 <ol>
-<li><b>音色模型</b>：選一個模型（有保留訓練中間版本的，也可以選某一輪）。新的歌會預設上次用過的模型。清單是空的話，先匯入或訓練模型（第 8 章）。</li>
+<li><b>音色模型</b>：選一個模型（清單會以 <code>[RVC]</code>／<code>[ReFlow]</code> 標示引擎；有保留訓練中間版本的，也可以選某一輪）。新的歌會預設上次用過的模型。清單是空的話，先匯入或訓練模型（第 8 章）。</li>
 <li><b>變調</b>：人聲的半音數（女轉男約 −12、男轉女約 +12）。「0（原調）」「−12（女轉男）」「+12（男轉女）」按一下就設好。</li>
 <li><b>整首升降 Key</b>：−8 到 +8。伴奏和原唱和聲用 Rubber Band 升降（速度不變），人聲轉換時一起加上同樣的變調（和聲也轉換時，和聲同樣在轉換時加上）。「▶ 試聽升降後」播放升降後的原曲；按原調會從同一秒接著播，可以來回比較。「歸零」回到原 Key。沒有 Rubber Band 時頁面會說明，Key 不能調。</li>
-<li>可選 <b>RVC 微調</b>：子音／呼吸保護（0.33）、特徵檢索比例（0.75）、音量包絡（0＝跟著原唱的大小聲）、音高偵測（rmvpe）、音高自動修正、降噪。</li>
+<li>可選 <b>微調參數</b>（依所選引擎切換）：RVC 模型顯示子音／呼吸保護（0.33）、特徵檢索比例（0.75）、音量包絡（0＝跟著原唱的大小聲）、音高偵測（rmvpe）、音高自動修正、降噪；ReFlow 模型顯示採樣步數（預設 50）、求解器（<code>euler</code>／<code>rk4</code>）、靜音切分門檻（預設 −40 dB）。</li>
 <li>可選 <b>分離與和聲</b>：分離模型；人聲處理＝拆出主唱轉換、保留原唱和聲（預設），或整條人聲一起轉，或三人以上和聲時拆兩次；拆主唱模型（aufr33 / viperx，或已下載的 becruily；沒下載時頁面會寫出 1.7 GB 檔案要放哪裡和下載網址）；伴奏單次或二次分離。這一區會顯示哪些分離模型可以用。拆出主唱時，「混音」區的 <b>和聲混進成品</b> 決定成品要不要加回和聲，改了按快速混音就好。下面的 <b>和聲也轉成我的聲音</b>（預設關）：很多歌的和聲是主唱自己唱的，勾了以後和聲也用同一個模型、同樣的變調轉換（多花差不多主唱轉換的時間，之後快速混音沿用）；好幾個人同時唱不同音的和聲可能有雜音，請試聽比較。版本名稱會多「Backing VC」。</li>
 <li><b>混音</b>：轉換後人聲音量（95%）與伴奏音量（85%），有「人聲突出」「標準黃金比」「伴奏為主」三個預設。每一組微調都有 <b>恢復預設</b>。</li>
 <li>確認按鈕上方的 <b>這次會用</b>（模型、變調＋Key、伴奏 Key、男女兩邊）。勾「這次重新分離」會這一次不沿用已分好的分軌。</li>
@@ -356,11 +356,15 @@ a { color:var(--accent); }
 
 <section id="models">
 <h2>8. 音色模型與訓練</h2>
-<p>程式不附任何音色模型。可以匯入你有權使用的 RVC 模型，或用自己的聲音訓練一個。</p>
+<p>程式不附任何音色模型。SING2MV 同時支援 <b>RVC（Applio）</b>與 <b>ReFlow-VAE-SVC</b> 兩種本機推論引擎（<code>install.bat</code> 會自動安裝兩者所需的推論環境，ReFlow 額外約 56 MB，並共用 ContentVec 與 RMVPE）：</p>
+<ul>
+<li><b>RVC</b>：可匯入現成模型，也能在本機訓練（需 NVIDIA 顯示卡）。</li>
+<li><b>ReFlow-VAE-SVC</b>：音質自然、適合高還原度歌聲轉換；本機僅執行推論，訓練建議使用專案內附的 Google Colab 範本 <code>tools\colab\ReFlow_VAE_SVC_Train.ipynb</code>（L4／A100 GPU），完成後下載並匯入即可。</li>
+</ul>
 <h3>匯入模型</h3>
 <ol>
-<li>在 <b>AI 翻唱</b> →「音色模型」→「從資料夾匯入」，輸入裝了多個模型資料夾的資料夾，例如 <code>D:\voice-models</code>，按 <b>匯入（複製）</b>。每個含 <code>.pth</code> 的模型資料夾都會連同 <code>.index</code>、說明檔、保留的中間版本一起複製過來，來源不會被改動。</li>
-<li>也可以只給一個模型資料夾或一個 <code>.pth</code> 檔；「上傳模型檔」可以上傳 <code>.pth</code> 和選用的 <code>.index</code>。</li>
+<li>在 <b>AI 翻唱</b> →「音色模型」→「從資料夾匯入」，輸入裝了多個模型資料夾的資料夾，例如 <code>D:\voice-models</code>，按 <b>匯入（複製）</b>。RVC 模型資料夾（含 <code>.pth</code>）會連同 <code>.index</code>、說明檔、保留的中間版本一起複製；ReFlow 模型資料夾（含 <code>.pt</code>＋<code>config.yaml</code>，以及選用的 <code>reflow.json</code>）也會自動辨識並複製過來，來源不會被改動。</li>
+<li>也可以只給一個模型資料夾或單一 <code>.pth</code>／<code>.pt</code> 檔；「上傳模型檔」在 RVC 可上傳 <code>.pth</code>（及選用 <code>.index</code>），在 ReFlow 則需同時附上 <code>.pt</code> 與 <code>config.yaml</code>。</li>
 </ol>
 <p>模型名稱限英文、數字與 <code>_ . -</code>。名稱含其他字元的資料夾會被略過，請單獨匯入並自己輸入名稱。</p>
 <p><b>收斂曲線與中間版本</b> 顯示模型的訓練過程：每一輪的 mel loss 和 5 輪平均、格線數值、滑鼠指到的數值，以及判讀（還在下降／已走平／最近回升，建議比較較早的版本）。下方列出保留的中間版本和大小：<b>用這版轉換</b> 會在模型清單選好它，🗑 刪除（最終版會保留）。訓練中曲線會即時更新。</p>
@@ -487,7 +491,7 @@ a { color:var(--accent); }
 <tr><td><code>library\songs\&lt;歌曲&gt;\</code></td><td><code>source</code>（原曲）、<code>stems</code>、<code>keys</code>、<code>sing</code>、<code>renders</code>（當 MV 音檔用的錄音與翻唱版本）、<code>cover</code>（翻唱版本與快取）、<code>mv</code>（MV 專案）</td></tr>
 <tr><td><code>library\Finished\</code></td><td>每首歌的成品捷徑（見「成品資料夾」）；只是捷徑，刪掉不影響作品</td></tr>
 <tr><td><code>library\recordings\</code></td><td>所有歌曲的唱錄錄音（每筆一個資料夾：人聲、混音、設定）</td></tr>
-<tr><td><code>models\</code></td><td>AI 模型；<code>models\voices</code>＝你的 RVC 音色模型</td></tr>
+<tr><td><code>models\</code></td><td>AI 模型；<code>models\voices</code>＝你的音色模型（RVC 與 ReFlow）；<code>models\reflow_svc</code>＝ReFlow 專用 vocoder</td></tr>
 <tr><td><code>runtime\</code></td><td>Python 環境、Applio、ffmpeg、快取、暫存檔、訓練暫存</td></tr>
 <tr><td><code>config\</code>、<code>logs\</code></td><td>設定、記錄檔</td></tr>
 </table>

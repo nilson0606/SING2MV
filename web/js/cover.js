@@ -1521,6 +1521,7 @@ trStop.addEventListener('click', async () => {
 function sectionTrain() {
   return foldPanel('train', t('cover.train'), null,
     el('p', { class: 'muted small' }, t('cover.train_hint')),
+    el('p', { class: 'muted small' }, t('cover.train_reflow_note')),
     field(t('cover.train_name'), trName, t('cover.train_name_hint')),
     (() => { const f = field(t('cover.train_files'), el('span', { class: 'row' }, trFiles, trFileInfo)); f.append(trFileList); return f; })(),
     field(t('cover.train_paths'), trPaths),

@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -448,6 +449,183 @@ def step_applio_embedders(state: dict) -> None:
             download(f["url"], PATHS.applio / e["dir"] / fname, f["sha256"], f["size"])
 
 
+def patch_reflow_svc(rf: Path) -> None:
+    """Apply idempotent compatibility patches to ReFlow-VAE-SVC for Python 3.12 / PyTorch 2.x / transformers 5.x."""
+    # 1. reflow/extractors.py
+    ext_p = rf / "reflow" / "extractors.py"
+    if ext_p.is_file():
+        ext = ext_p.read_text(encoding="utf-8")
+        if "HubertModelWithFinalProj" not in ext:
+            for mod, alias in (("pyworld", "pw"), ("parselmouth", "parselmouth"),
+                               ("torchcrepe", "torchcrepe"), ("resampy", "resampy")):
+                raw = f"import {mod}" + (f" as {alias}" if alias != mod else "")
+                if raw in ext and f"try:\n    {raw}" not in ext:
+                    ext = ext.replace(raw, f"try:\n    {raw}\nexcept ImportError:\n    {alias} = None", 1)
+            if "from fairseq import checkpoint_utils" in ext:
+                ext = ext.replace("from fairseq import checkpoint_utils", "checkpoint_utils = None", 1)
+            anchor = "from transformers import HubertModel, Wav2Vec2FeatureExtractor"
+            if anchor in ext:
+                ext = ext.replace(
+                    anchor,
+                    anchor + "\n\n"
+                    "class HubertModelWithFinalProj(HubertModel):\n"
+                    "    def __init__(self, config):\n"
+                    "        super().__init__(config)\n"
+                    "        self.final_proj = torch.nn.Linear(config.hidden_size, config.classifier_proj_size)\n",
+                    1,
+                )
+        old_init = "def __init__(self, f0_extractor, sample_rate = 44100, hop_size = 512, f0_min = 65, f0_max = 800):"
+        if old_init in ext:
+            ext = ext.replace(
+                old_init,
+                "def __init__(self, f0_extractor, sample_rate = 44100, hop_size = 512, f0_min = 65, f0_max = 800, rmvpe_path = None):",
+                1,
+            )
+        old_rmvpe_block = (
+            "if 'rmvpe' not in F0_KERNEL :\n"
+            "                from encoder.rmvpe import RMVPE\n"
+            "                F0_KERNEL['rmvpe'] = RMVPE('pretrain/rmvpe/model.pt', hop_length=160)\n"
+            "            self.rmvpe = F0_KERNEL['rmvpe']"
+        )
+        if old_rmvpe_block in ext:
+            ext = ext.replace(
+                old_rmvpe_block,
+                "model_path = rmvpe_path or os.environ.get('REFLOW_RMVPE_PATH') or 'pretrain/rmvpe/model.pt'\n"
+                "            cache_key = ('rmvpe', model_path)\n"
+                "            if cache_key not in F0_KERNEL:\n"
+                "                from encoder.rmvpe import RMVPE\n"
+                "                F0_KERNEL[cache_key] = RMVPE(model_path, hop_length=160)\n"
+                "            self.rmvpe = F0_KERNEL[cache_key]",
+                1,
+            )
+        if "local_files_only=True" not in ext:
+            cls_pat = re.compile(r"class Audio2ContentVec768L12\(\):.*?(?=\nclass |\Z)", re.S)
+            if cls_pat.search(ext):
+                new_cls = (
+                    "class Audio2ContentVec768L12():\n"
+                    "    def __init__(self, path, h_sample_rate=16000, h_hop_size=320, device='cpu'):\n"
+                    "        self.device = device\n"
+                    "        src_dir = os.path.dirname(path) if os.path.isfile(path) else path\n"
+                    "        self.hubert = HubertModelWithFinalProj.from_pretrained(\n"
+                    "            src_dir, local_files_only=True\n"
+                    "        ).to(self.device).eval()\n"
+                    "\n"
+                    "    def __call__(self, audio):\n"
+                    "        with torch.no_grad():\n"
+                    "            return self.hubert(audio.view(1, -1).to(self.device))[\"last_hidden_state\"]\n"
+                )
+                ext = cls_pat.sub(new_cls, ext, count=1)
+        ext_p.write_text(ext, encoding="utf-8")
+
+    # 2. encoder/rmvpe/inference.py
+    rmv_p = rf / "encoder" / "rmvpe" / "inference.py"
+    if rmv_p.is_file():
+        rmv = rmv_p.read_text(encoding="utf-8")
+        old_rmv = "ckpt = torch.load(model_path)\n        model.load_state_dict(ckpt['model'], strict=False)"
+        new_rmv = (
+            "ckpt = torch.load(model_path, map_location='cpu', weights_only=False)\n"
+            "        state = ckpt['model'] if isinstance(ckpt, dict) and 'model' in ckpt else ckpt\n"
+            "        model.load_state_dict(state, strict=False)"
+        )
+        if old_rmv in rmv:
+            rmv = rmv.replace(old_rmv, new_rmv, 1)
+            rmv_p.write_text(rmv, encoding="utf-8")
+
+    # 3. reflow/vocoder.py
+    voc_p = rf / "reflow" / "vocoder.py"
+    if voc_p.is_file():
+        voc = voc_p.read_text(encoding="utf-8")
+        for old, new in (
+            ("def load_model_vocoder(\n        model_path,\n        device='cpu'):",
+             "def load_model_vocoder(\n        model_path,\n        device='cpu',\n        vocoder_ckpt=None):"),
+            ('with open(config_file, "r") as config:',
+             'with open(config_file, "r", encoding="utf-8") as config:'),
+            ("vocoder = Vocoder(args.vocoder.type, args.vocoder.ckpt, device=device)",
+             "vocoder = Vocoder(args.vocoder.type, vocoder_ckpt or args.vocoder.ckpt, device=device)"),
+            ("ckpt = torch.load(model_path, map_location=torch.device(device))",
+             "ckpt = torch.load(model_path, map_location=torch.device(device), weights_only=False)"),
+            ("x = self.reflow_model(infer=infer, x_start=x, x_end=gt_spec, cond=cond, infer_step=infer_step, method='euler', use_tqdm=True)",
+             "x = self.reflow_model(infer=infer, x_start=x, x_end=gt_spec, cond=cond, infer_step=infer_step, method=method, use_tqdm=use_tqdm)"),
+        ):
+            if old in voc:
+                voc = voc.replace(old, new, 1)
+        if "method='euler', use_tqdm=True" in voc:
+            voc = voc.replace("method='euler', use_tqdm=True", "method=method, use_tqdm=False")
+        voc_p.write_text(voc, encoding="utf-8")
+
+    # 4. nsf_hifigan/models.py
+    hg_p = rf / "nsf_hifigan" / "models.py"
+    if hg_p.is_file():
+        hg = hg_p.read_text(encoding="utf-8")
+        for old, new in (
+            ("cp_dict = torch.load(model_path, map_location=device)",
+             "cp_dict = torch.load(model_path, map_location=device, weights_only=False)"),
+            ("with open(config_file) as f:",
+             'with open(config_file, encoding="utf-8") as f:'),
+        ):
+            if old in hg:
+                hg = hg.replace(old, new, 1)
+        hg_p.write_text(hg, encoding="utf-8")
+
+
+def _reflow_vocoder_valid(voc_dir: Path, files: dict) -> bool:
+    for fname, meta in files.items():
+        fp = voc_dir / fname
+        if not fp.is_file() or fp.stat().st_size != meta["size"] or sha256_of(fp) != meta["sha256"]:
+            return False
+    return True
+
+
+def step_reflow_svc(state: dict) -> None:
+    """Install ReFlow-VAE-SVC local inference code + NSF-HiFiGAN vocoder + munch (~56 MB),
+    reusing Applio's Python env, ContentVec, and RMVPE."""
+    m = MANIFEST["reflow_svc"]
+    rf = PATHS.reflow_svc
+    archive = PATHS.cache / "downloads" / f"reflow-svc-{m['commit'][:12]}.zip"
+    if not (rf / "reflow" / "vocoder.py").is_file() or state.get("reflow_svc_commit") != m["commit"]:
+        download(m["url"], archive, sha256=m["sha256"], size=m["size"])
+        extract_zip(archive, rf)
+        state["reflow_svc_commit"] = m["commit"]
+        save_state(state)
+        archive.unlink(missing_ok=True)
+    log("Patching ReFlow-VAE-SVC for Python 3.12 / PyTorch 2.x / transformers 5.x...")
+    patch_reflow_svc(rf)
+
+    voc = m["vocoder"]
+    voc_dir = PATHS.reflow_models / "nsf_hifigan"
+    if not _reflow_vocoder_valid(voc_dir, voc["files"]):
+        vzip = PATHS.cache / "downloads" / f"{voc['name']}.zip"
+        vtmp = PATHS.cache / "downloads" / f"{voc['name']}.extracting"
+        download(voc["url"], vzip, sha256=voc["sha256"], size=voc["size"])
+        shutil.rmtree(vtmp, ignore_errors=True)
+        with zipfile.ZipFile(vzip) as zf:
+            zf.extractall(vtmp)
+        found = next((p.parent for p in vtmp.rglob("config.json") if (p.parent / "model").is_file()), None)
+        if found is None:
+            shutil.rmtree(vtmp, ignore_errors=True)
+            raise InstallError("NSF-HiFiGAN archive layout unexpected (missing config.json + model)")
+        voc_dir.mkdir(parents=True, exist_ok=True)
+        for fname in voc["files"]:
+            shutil.copy2(found / fname, voc_dir / fname)
+        shutil.rmtree(vtmp, ignore_errors=True)
+        vzip.unlink(missing_ok=True)
+        if not _reflow_vocoder_valid(voc_dir, voc["files"]):
+            raise InstallError("NSF-HiFiGAN extracted files failed size/checksum verification")
+    else:
+        log("  already installed: nsf_hifigan")
+
+    py = _venv("applio")
+    log(f"Installing munch=={m['munch_version']} into Applio environment (without upgrading torch)...")
+    run([uv(), "pip", "install", "--python", py, f"munch=={m['munch_version']}"])
+    run([py, "-c",
+         "import sys; sys.path.insert(0, sys.argv[1]); import munch; "
+         "from slicer import Slicer; "
+         "from reflow.extractors import F0_Extractor, Units_Encoder, Volume_Extractor; "
+         "from reflow.vocoder import DotDict, Unit2Wav_VAE, Vocoder; "
+         "print('ReFlow-VAE-SVC imports OK')",
+         str(rf)])
+
+
 def step_selfcheck(state: dict) -> None:
     report = {"checks": {}}
     py = PATHS.env_python("engine")
@@ -464,6 +642,22 @@ def step_selfcheck(state: dict) -> None:
                capture=True, check=False, cwd=PATHS.applio)
     report["checks"]["applio"] = ares.returncode == 0 and (PATHS.applio / "rvc" / "models" / "predictors" / "rmvpe.pt").exists()
     report["applio_torch"] = ares.stdout.strip()
+    rres = run([apy, "-c",
+                "import sys; sys.path.insert(0, sys.argv[1]); import munch; "
+                "from slicer import Slicer; "
+                "from reflow.extractors import F0_Extractor, Units_Encoder, Volume_Extractor; "
+                "from reflow.vocoder import DotDict, Unit2Wav_VAE, Vocoder; print('OK')",
+                str(PATHS.reflow_svc)],
+               capture=True, check=False)
+    cv_dir = PATHS.applio / "rvc" / "models" / "embedders" / "contentvec"
+    hg_dir = PATHS.reflow_models / "nsf_hifigan"
+    report["checks"]["reflow_svc"] = (
+        rres.returncode == 0
+        and (hg_dir / "config.json").is_file()
+        and (hg_dir / "model").is_file()
+        and (cv_dir / "config.json").is_file()
+        and (cv_dir / "pytorch_model.bin").is_file()
+    )
     links = find_links(ROOT)
     report["checks"]["no_links"] = not links
     report["links"] = links
@@ -483,6 +677,8 @@ def step_bytecode(state: dict) -> None:
             targets.append((py, [str(PATHS.envs / name)]))
     if PATHS.applio.is_dir() and PATHS.env_python("applio").exists():
         targets.append((PATHS.env_python("applio"), [str(PATHS.applio / "rvc"), str(PATHS.applio / "core.py")]))
+    if PATHS.reflow_svc.is_dir() and PATHS.env_python("applio").exists():
+        targets.append((PATHS.env_python("applio"), [str(PATHS.reflow_svc)]))
     targets.append((Path(sys.executable), [str(ROOT / "app"), str(ROOT / "workers")]))
     for py, paths in targets:
         log(f"Compiling Python files once (faster starts): {', '.join(Path(p).name for p in paths)}")
@@ -497,7 +693,8 @@ STEPS = [
     ("engine_models", step_engine_models, lambda: step_key(MANIFEST["models"], 2)),
     ("applio", step_applio, lambda: step_key(MANIFEST["applio"], 1)),
     ("applio_embedders", step_applio_embedders, lambda: step_key(MANIFEST["applio_embedders"])),
-    ("bytecode", step_bytecode, lambda: step_key(MANIFEST["torch"], MANIFEST["applio"],
+    ("reflow_svc", step_reflow_svc, lambda: step_key(MANIFEST["reflow_svc"], 1)),
+    ("bytecode", step_bytecode, lambda: step_key(MANIFEST["torch"], MANIFEST["applio"], MANIFEST["reflow_svc"],
         (ROOT / "installer" / "requirements" / "engine.lock.txt").read_text(encoding="utf-8"), 1)),
     ("selfcheck", step_selfcheck, lambda: step_key(time.strftime("%Y%m%d%H%M%S"))),
 ]
