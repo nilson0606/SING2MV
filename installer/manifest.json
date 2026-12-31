@@ -69,7 +69,9 @@
       "url": "https://github.com/openvpi/vocoders/releases/download/nsf-hifigan-v1/nsf_hifigan_20221211.zip",
       "size": 52778967,
       "sha256": "d86ea84b7e2c9169afb5ccbb720b5542704be519c643f698332f2014a8f2d6bd",
-      "license": "MIT (OpenVPI)",
+      "license": "CC BY-NC-SA 4.0 (non-commercial, OpenVPI)",
+      "license_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "homepage": "https://openvpi.github.io/vocoders/",
       "files": {
         "config.json": {
           "size": 845,
@@ -78,6 +80,14 @@
         "model": {
           "size": 56825430,
           "sha256": "2c576b63b7ed952161b70fad34e0562ace502ce689195520d8a2a6c051de29d6"
+        },
+        "NOTICE.txt": {
+          "size": 3104,
+          "sha256": "a393b44505ccb6d1da63c2c73ccbbdaeb9b877a5227bf41b1b1e4a8429a51dd6"
+        },
+        "NOTICE.zh-CN.txt": {
+          "size": 3046,
+          "sha256": "ea5511e12932a33481c212c1c19f6225af90ff6dc6f3e34a41050f028823ebb5"
         }
       }
     }

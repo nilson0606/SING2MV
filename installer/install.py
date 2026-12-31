@@ -596,6 +596,7 @@ def step_reflow_svc(state: dict) -> None:
     if not _reflow_vocoder_valid(voc_dir, voc["files"]):
         vzip = PATHS.cache / "downloads" / f"{voc['name']}.zip"
         vtmp = PATHS.cache / "downloads" / f"{voc['name']}.extracting"
+        log("Downloading NSF-HiFiGAN vocoder (OpenVPI, CC BY-NC-SA 4.0 non-commercial; preserving NOTICE.txt / NOTICE.zh-CN.txt)...")
         download(voc["url"], vzip, sha256=voc["sha256"], size=voc["size"])
         shutil.rmtree(vtmp, ignore_errors=True)
         with zipfile.ZipFile(vzip) as zf:
@@ -655,6 +656,7 @@ def step_selfcheck(state: dict) -> None:
         rres.returncode == 0
         and (hg_dir / "config.json").is_file()
         and (hg_dir / "model").is_file()
+        and (hg_dir / "NOTICE.txt").is_file()
         and (cv_dir / "config.json").is_file()
         and (cv_dir / "pytorch_model.bin").is_file()
     )

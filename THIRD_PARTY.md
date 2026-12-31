@@ -43,7 +43,7 @@ personal use.
 | Mel-RoFormer karaoke (becruily) | lead / backing split, optional | licence not verified; downloaded by hand from [python-audio-separator model-configs](https://github.com/nomadkaraoke/python-audio-separator/releases/tag/model-configs) |
 | RMVPE (`rmvpe.pt`) | pitch | from huggingface.co/lj1995/VoiceConversionWebUI (MIT) |
 | ContentVec, HiFi-GAN pretrained G/D | Applio conversion and training (ContentVec is also reused by ReFlow-VAE-SVC) | downloaded by Applio (see Applio) |
-| NSF-HiFiGAN (`nsf_hifigan_20221211`, OpenVPI) | ReFlow-VAE-SVC 44.1 kHz neural vocoder (~53 MB) | MIT ([openvpi/vocoders](https://github.com/openvpi/vocoders/releases/tag/nsf-hifigan-v1)) |
+| NSF-HiFiGAN (`nsf_hifigan_20221211`, [OpenVPI Team](https://github.com/openvpi/)) | ReFlow-VAE-SVC 44.1 kHz neural vocoder (~53 MB) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (non-commercial; see notice & acknowledgements below); [DiffSinger Community Vocoder Project](https://openvpi.github.io/vocoders/) · [release](https://github.com/openvpi/vocoders/releases/tag/nsf-hifigan-v1) |
 | chinese-hubert-base (TencentGameMate, via Applio's model repository) | optional feature model for training | MIT |
 | FLUX.2 klein 4B (Black Forest Labs, [black-forest-labs/FLUX.2-klein-4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B), revision e7b7dc2; with its Qwen3 4B text encoder) | AI picture cards (downloaded on first use, not shipped) | Apache-2.0 (the model card: open weights for commercial use under Apache 2.0; it also lists out-of-scope uses and a usage policy, which bind whoever runs the model). Not shipped: each user downloads it from Hugging Face |
 | faster-whisper medium / small (Systran) | lyric alignment | MIT (OpenAI Whisper weights) |
@@ -90,3 +90,67 @@ This repository contains no FFmpeg binaries: `install.bat` downloads the BtbN GP
 release and SHA-256 in `installer/manifest.json`) and SING2MV runs it as a separate program. Anyone who
 redistributes a package that includes `ffmpeg.exe` must ship it under the GPL (licence text and a way to
 get the corresponding source), as for any GPL program.
+
+## NSF-HiFiGAN (CC BY-NC-SA 4.0 — non-commercial)
+
+This repository contains no NSF-HiFiGAN weights: `install.bat` downloads the unmodified
+`nsf_hifigan_20221211.zip` archive directly from OpenVPI and preserves both official `NOTICE.txt` and
+`NOTICE.zh-CN.txt` files inside `models/reflow_svc/nsf_hifigan/`.
+
+All model weights in the [DiffSinger Community Vocoder Project](https://openvpi.github.io/vocoders/),
+including `nsf_hifigan_20221211`, are provided by the [OpenVPI Team](https://github.com/openvpi/) under
+the [Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+license.
+
+### Terms of redistribution (from official `NOTICE.txt`)
+
+1. Do not sell this vocoder, or charge any fees from redistributing it, as prohibited by the license.
+2. Include a copy of the [CC BY-NC-SA 4.0 license](https://creativecommons.org/licenses/by-nc-sa/4.0/), or a link referring to it.
+3. Include a copy of this notice, or any other notices informing that this vocoder is provided by the OpenVPI Team, that this vocoder is licensed under CC BY-NC-SA 4.0, and with a complete acknowledgement list as shown below.
+4. If you fine-tuned or modified the weights, leave a notice about what has been changed.
+5. Other versions and future updates of this vocoder can be obtained from the official release page: [openvpi/vocoders](https://github.com/openvpi/vocoders/releases/tag/nsf-hifigan-v1) / [DiffSinger Community Vocoder Project](https://openvpi.github.io/vocoders/).
+
+### Acknowledgements (verbatim from official `NOTICE.txt`)
+
+Training data of this vocoder is provided and permitted by the following organizations, societies and individuals:
+
+```text
+孙飒              https://www.qfssr.cn
+赤松_Akamatsu     https://www.zhibin.club
+乐威              https://www.zhibin.club
+伯添              https://space.bilibili.com/24087011
+雲宇光             https://space.bilibili.com/660675050
+橙子言             https://space.bilibili.com/318486464
+人衣大人           https://space.bilibili.com/2270344
+玖蝶              https://space.bilibili.com/676771003
+Yuuko
+白夜零BYL          https://space.bilibili.com/1605040503
+嗷天              https://space.bilibili.com/5675252
+洛泠羽            https://space.bilibili.com/347373318
+灰条纹的灰猫君      https://space.bilibili.com/2083633
+幽寂              https://space.bilibili.com/478860
+恶魔王女           https://space.bilibili.com/2475098
+AlexYHX 芮晴
+绮萱              https://y.qq.com/n/ryqq/singer/003HjD6H4aZn1K
+诗芸              https://y.qq.com/n/ryqq/singer/0005NInj142zm0
+汐蕾              https://y.qq.com/n/ryqq/singer/0023cWMH1Bq1PJ
+1262917464
+炜阳
+叶卡yolka
+幸の夏            https://space.bilibili.com/1017297686
+暮色未量           https://space.bilibili.com/272904686
+晓寞sama          https://space.bilibili.com/3463394
+没头绪的节操君
+串串BunC          https://space.bilibili.com/95817834
+落雨              https://space.bilibili.com/1292427
+长尾巴的翎艾        https://space.bilibili.com/1638666
+声闻计划           https://space.bilibili.com/392812269
+唐家大小姐         http://5sing.kugou.com/palmusic/default.html
+不伊子
+```
+
+Training machines are provided by:
+
+```text
+花儿不哭           https://space.bilibili.com/5760446
+```
