@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.1.0 (2026-12-31)
+
+Update: copy the files over as in *Updating* in the README. No need to re-run `install.bat`.
+
 ### Added
 - **External song libraries** (`app/library_drive.py`, `app/library.py`, `app/settings.py`, `app/server.py`, `app/sing_archive.py`, `app/renders.py`, `app/finished.py`, `app/mvstudio/core.py`, `web/js/library-drive.js`, `tests/test_external_library.py`): songs on an external drive are listed together with the built-in ones, and a song's takes, covers, MVs and finished shortcuts stay in the library the song is in.
   - A library has an id file (`.sing2mv-library.json`), so a drive is found again under another letter, and another disk (or a backup copy) with the same letter is not used by mistake.
