@@ -154,6 +154,10 @@ class Paths:
         return self.runtime / "applio"
 
     @property
+    def reflow_svc(self) -> Path:
+        return self.runtime / "reflow_svc"
+
+    @property
     def browser_profile(self) -> Path:
         return self.runtime / "browser"
 
@@ -162,6 +166,10 @@ class Paths:
         """Downloadable AI models (separation, whisper, rmvpe, sana, torch, soundfonts, depth, face)."""
         assert self.local_root is not None
         return self.local_root / "models"
+
+    @property
+    def reflow_models(self) -> Path:
+        return self.models / "reflow_svc"
 
     @property
     def voices(self) -> Path:

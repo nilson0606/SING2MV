@@ -173,6 +173,53 @@ def run_applio(tasks: list[dict], applio: dict, report: Step) -> dict:
     return result
 
 
+def run_reflow(tasks: list[dict], reflow: dict, report: Step) -> dict:
+    worker = Path(__file__).resolve().parent / "reflow_svc.py"
+    py, cwd = reflow.get("python") or "", reflow.get("dir") or ""
+    if not (py and Path(py).exists() and Path(cwd, "reflow", "vocoder.py").is_file()):
+        raise FileNotFoundError("reflow_missing")
+    proc = subprocess.Popen([py, "-u", str(worker)], cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+    err_tail: list[str] = []
+
+    def read_err() -> None:
+        for raw in proc.stderr:
+            line = raw.decode("utf-8", "replace").rstrip()
+            if line:
+                err_tail.append(line)
+                del err_tail[:-30]
+                sys.stderr.write(line + "\n")
+                sys.stderr.flush()
+    err_thread = threading.Thread(target=read_err, daemon=True)
+    err_thread.start()
+    proc.stdin.write(json.dumps({"tasks": tasks, "config": reflow}, ensure_ascii=False).encode("utf-8"))
+    proc.stdin.close()
+    error = None
+    result: dict = {}
+    for raw in proc.stdout:
+        try:
+            msg = json.loads(raw.decode("utf-8", "replace"))
+        except ValueError:
+            continue
+        if msg.get("type") == "progress":
+            done = float(msg.get("percent") or 0)
+            label = msg.get("message") or ""
+            report(done, label, "rvc_load" if msg.get("stage") == "rvc_load" else None)
+        elif msg.get("type") == "log":
+            protocol.log(msg.get("message", ""))
+        elif msg.get("type") == "error":
+            error = (msg.get("code"), msg.get("message"))
+        elif msg.get("type") == "result":
+            result = msg.get("data") or {}
+    rc = proc.wait()
+    err_thread.join(timeout=5)
+    if error or rc != 0:
+        code = error[0] if error and error[0] == "reflow_missing" else "reflow_failed"
+        detail = (error[1] if error else "") or "\n".join(err_tail[-8:])
+        raise RuntimeError(f"{code}:" + str(detail)[-800:])
+    return result
+
+
 def free_gpu() -> None:
     import gc
     gc.collect()
@@ -363,13 +410,35 @@ def main() -> None:
             if t.get("sig") and file_sig(t["pth"]) != t["sig"].split("#")[0]:
                 protocol.fail("model_changed", Path(t["pth"]).name)
         if tasks:
-            free_gpu()   # Applio runs in its own process: give it the graphics memory separation used
-            info_rvc = run_applio(tasks, data.get("applio") or {}, Step(45, 85, "rvc"))
-            stats["rvc_device"] = info_rvc.get("device", "")
-            stats["rvc_gpu"] = info_rvc.get("gpu", "")
-            stats["rvc_audio_s"] = info_rvc.get("audio_seconds")
-            stats["rvc_load_s"] = info_rvc.get("load_s")         # starting Applio (Python, PyTorch, Applio)
-            stats["rvc_convert_s"] = info_rvc.get("convert_s")   # the conversions (incl. loading the voice model)
+            free_gpu()   # Each VC engine runs in its own process: give it the graphics memory separation used
+            rvc_only = [t for t in tasks if (t.get("engine") or "rvc") == "rvc"]
+            reflow_only = [t for t in tasks if t.get("engine") == "reflow_svc"]
+            total_vc = len(rvc_only) + len(reflow_only)
+            cur_pct = 45.0
+            span = 40.0
+            vc_results: list[dict] = []
+            vc_engines: list[str] = []
+            if rvc_only:
+                hi = cur_pct + span * len(rvc_only) / max(1, total_vc)
+                res_rvc = run_applio(rvc_only, data.get("applio") or {}, Step(cur_pct, hi, "rvc"))
+                vc_results.append(res_rvc)
+                vc_engines.append("rvc")
+                cur_pct = hi
+                if reflow_only:
+                    free_gpu()
+            if reflow_only:
+                res_rf = run_reflow(reflow_only, data.get("reflow") or {}, Step(cur_pct, 85.0, "rvc"))
+                vc_results.append(res_rf)
+                vc_engines.append("reflow_svc")
+                if res_rf.get("peak_vram_mb"):
+                    stats["reflow_peak_vram_mb"] = res_rf["peak_vram_mb"]
+            last_vc = vc_results[-1]
+            stats["vc_engines"] = vc_engines
+            stats["rvc_device"] = last_vc.get("device", "")
+            stats["rvc_gpu"] = last_vc.get("gpu", "")
+            stats["rvc_audio_s"] = round(sum(float(r.get("audio_seconds") or 0) for r in vc_results), 1)
+            stats["rvc_load_s"] = round(sum(float(r.get("load_s") or 0) for r in vc_results), 1)
+            stats["rvc_convert_s"] = round(sum(float(r.get("convert_s") or 0) for r in vc_results), 1)
         lap("rvc_s")
         # 5. male + female
         vocal = plan["vocal"]
@@ -449,6 +518,8 @@ def main() -> None:
                          "stats": stats})
     except FileNotFoundError as exc:
         msg = str(exc)
+        if msg == "reflow_missing" or msg.startswith("reflow_missing"):
+            protocol.fail("reflow_missing", msg[-500:])
         protocol.fail("model_missing" if msg.startswith("model_missing") else "file_not_found", msg[-500:])
     except RuntimeError as exc:
         msg = str(exc)
@@ -456,6 +527,10 @@ def main() -> None:
             protocol.fail("file_in_use", msg.split(":", 1)[1])
         if msg.startswith("rvc_failed:"):
             protocol.fail("rvc_failed", msg[len("rvc_failed:"):])
+        if msg.startswith("reflow_missing:"):
+            protocol.fail("reflow_missing", msg[len("reflow_missing:"):])
+        if msg.startswith("reflow_failed:"):
+            protocol.fail("reflow_failed", msg[len("reflow_failed:"):])
         if msg == "rubberband_missing":
             protocol.fail("rubberband_missing", "")
         protocol.fail("cover_failed", msg[-800:])

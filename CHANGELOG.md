@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+- **ReFlow-VAE-SVC local AI cover engine** (`workers/reflow_svc.py`, `app/paths.py`, `app/cover.py`, `app/api_cover.py`, `workers/cover_run.py`, `web/js/cover.js`, `web/js/i18n.zh-TW.js`, `web/js/i18n.en.js`, `tests/test_cover_reflow.py`): added ReFlow-VAE-SVC inference alongside the existing RVC (Applio) engine with full backward compatibility for existing RVC models, training, UI controls, and cache hashes.
+  - Reuses the existing `applio` Python environment (with `munch` added), ContentVec 768 L12 embedder, and RMVPE predictor; uses `models/reflow_svc/nsf_hifigan` and `runtime/reflow_svc` with Python 3.12 / PyTorch 2.11 / transformers 5.x compatibility patches.
+  - Detects ReFlow models (`config.yaml` with `RectifiedFlow` + `*.pt` / optional `reflow.json`), supports importing and uploading `.pt` + `config.yaml` models, separates RVC and ReFlow cache keys and sequential GPU subprocess execution (`cover_run.py`), and enforces exact sample-count alignment (`+0.00 ms` drift) with the input vocal.
+  - Cover UI labels models by engine (`[RVC]` / `[ReFlow]`) and switches tuning parameters per engine (`infer_step`, `method`, `threshold` for ReFlow). Bumped `API_LEVEL` / `WEB_API_LEVEL` to `2`.
+
 ## v1.1.0 (2026-12-31)
 
 Update: copy the files over as in *Updating* in the README. No need to re-run `install.bat`.
