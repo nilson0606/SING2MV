@@ -9,7 +9,7 @@ import { srvText, onServerTextReady } from './srvtext.js';
 
 let bannerDismissed = '';   // version banner closed for this mismatch
 
-const WEB_API_LEVEL = 1;
+const WEB_API_LEVEL = 2;
 let status = null;
 let currentPageName = 'home';
 let mvProg = null;

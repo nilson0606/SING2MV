@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+- **ReFlow-VAE-SVC local AI cover engine** (`workers/reflow_svc.py`, `app/paths.py`, `app/cover.py`, `app/api_cover.py`, `workers/cover_run.py`, `installer/manifest.json`, `installer/install.py`, `tools/colab/ReFlow_VAE_SVC_Train.ipynb`, `THIRD_PARTY.md`, `web/js/cover.js`, `web/js/i18n.zh-TW.js`, `web/js/i18n.en.js`, `web/manual/manual.zh-TW.html`, `web/manual/manual.en.html`, `README.md`, `README.zh-TW.md`, `tests/test_cover_reflow.py`): added ReFlow-VAE-SVC inference alongside the existing RVC (Applio) engine with full backward compatibility for existing RVC models, training, UI controls, and cache hashes.
+  - `install.bat` automatically sets up `runtime/reflow_svc` (pinned commit `0550d0e`, patched for Python 3.12 / PyTorch 2.x / transformers 5.x), `models/reflow_svc/nsf_hifigan` (`nsf_hifigan_20221211`), and `munch==4.0.0` (~56 MB extra), reusing Applio's Python env, ContentVec 768 L12 embedder, and RMVPE predictor; self-check adds `reflow_svc`. Re-run `install.bat` on existing installs to add ReFlow support.
+  - Detects ReFlow models (`config.yaml` with `RectifiedFlow` + `*.pt` / optional `reflow.json`), supports importing and uploading `.pt` + `config.yaml` models, separates RVC and ReFlow cache keys and sequential GPU subprocess execution (`cover_run.py`), and enforces exact sample-count alignment (`+0.00 ms` drift) with the input vocal.
+  - Includes a generic bilingual Google Colab training notebook (`tools/colab/ReFlow_VAE_SVC_Train.ipynb`) for training ReFlow-VAE-SVC voice models on a cloud GPU and exporting SING2MV-ready folders.
+  - Cover UI labels models by engine (`[RVC]` / `[ReFlow]`), switches tuning parameters per engine (`infer_step`, `method`, `threshold` for ReFlow), adds a Colab training note in the training panel, and updates bilingual manuals and `THIRD_PARTY.md`. Bumped `API_LEVEL` / `WEB_API_LEVEL` to `2`.
+
 ## v1.1.0 (2026-12-31)
 
 Update: copy the files over as in *Updating* in the README. No need to re-run `install.bat`.

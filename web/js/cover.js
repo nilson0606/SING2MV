@@ -79,11 +79,24 @@ function embedderTag(m) {
   if (!m || !m.embedder || m.embedder === 'contentvec') return '';
   return m.embedder === 'chinese-hubert-base' ? t('cover.emb_zh') : t('cover.emb_other', m.embedder);
 }
+function modelByName(name) {
+  const base = String(name || '').split('__e')[0];
+  return ((status && status.models) || []).find((m) => m.name.toLowerCase() === base.toLowerCase()) || null;
+}
+function modelEngine(name) {
+  const m = modelByName(name);
+  return (m && m.engine) || 'rvc';
+}
+function engineBadge(m) {
+  const eng = (m && m.engine) || 'rvc';
+  return t(`cover.engine.${eng}`);
+}
 function modelOptions() {
   const out = [];
   for (const m of (status && status.models) || []) {
     const tag = embedderTag(m);
-    out.push([m.name, m.name + (tag ? ` · ${tag}` : '') + (m.epochs.length ? ` (${t('cover.final')})` : '')]);
+    const eng = engineBadge(m);
+    out.push([m.name, `[${eng}] ${m.name}` + (tag ? ` · ${tag}` : '') + (m.epochs.length ? ` (${t('cover.final')})` : '')]);
     for (const e of [...m.epochs].reverse()) out.push([`${m.name}__e${e.epoch}`, `  ↳ ${m.name} · ${t('cover.epoch_n', e.epoch)}`]);
   }
   return out;
@@ -104,7 +117,7 @@ const keyCtl = slider('key', -8, 8, 1);
 const keyAudio = audioEl('');
 const keyBtn = el('button', { class: 'btn small', onclick: () => keyPreview(), 'data-i18n': 'cover.key_preview' });
 
-const modelSel = select('model', [], () => updateSummary());
+const modelSel = select('model', [], () => { updateVis(); updateSummary(); });
 const pitchCtl = slider('pitch', -12, 12, 1);
 pitchCtl.el.addEventListener('input', () => updateSummary());
 pitchCtl.el.addEventListener('change', () => updateSummary());
@@ -125,31 +138,56 @@ const rvc = {
   envelope: slider('rvc.envelope', 0, 1, 0.01), f0: select('rvc.f0', [['rmvpe', ''], ['fcpe', ''], ['crepe', '']]),
   autotune: check('rvc.autotune', 'cover.autotune', () => updateVis()), autotune_strength: slider('rvc.autotune_strength', 0, 1, 0.01),
   clean: check('rvc.clean', 'cover.clean', () => updateVis()), clean_strength: slider('rvc.clean_strength', 0, 1, 0.01),
+  infer_step: slider('rvc.infer_step', 10, 100, 1),
+  method: select('rvc.method', [['euler', ''], ['rk4', '']]),
+  threshold: slider('rvc.threshold', -60, -20, 1),
 };
 const mfOn = check(null, 'cover.mf_enable', () => updateVis());
 const mfSep = select(null, [['aufr33', ''], ['sucial', '']]);
 function sideControls(side) {
   const p = `mf.${side}`;
   const c = {
-    keep: check(`${p}.keep`, 'cover.mf_keep', () => updateVis()), model: select(`${p}.model`, []),
+    keep: check(`${p}.keep`, 'cover.mf_keep', () => updateVis()), model: select(`${p}.model`, [], () => updateVis()),
     pitch: slider(`${p}.pitch`, -12, 12, 1), vol: slider(`${p}.vol`, 0, 200, 1, 100),
     protect: slider(`${p}.protect`, 0, 0.5, 0.01), index_rate: slider(`${p}.index_rate`, 0, 1, 0.01),
     envelope: slider(`${p}.envelope`, 0, 1, 0.01), f0: select(`${p}.f0`, [['rmvpe', 'rmvpe'], ['fcpe', 'fcpe'], ['crepe', 'crepe']]),
     autotune: check(`${p}.autotune`, 'cover.autotune', () => updateVis()), autotune_strength: slider(`${p}.autotune_strength`, 0, 1, 0.01),
     clean: check(`${p}.clean`, 'cover.clean', () => updateVis()), clean_strength: slider(`${p}.clean_strength`, 0, 1, 0.01),
+    infer_step: slider(`${p}.infer_step`, 10, 100, 1),
+    method: select(`${p}.method`, [['euler', ''], ['rk4', '']]),
+    threshold: slider(`${p}.threshold`, -60, -20, 1),
   };
+  c.rvcOnlyBox = el('div', { class: 'cv-rvc-only' });
+  c.reflowOnlyBox = el('div', { class: 'cv-reflow-only hidden' });
+  c.tuneDetails = null;
   c.box = el('div', { class: 'cv-side' });
-  c.render = () => c.box.replaceChildren(el('div', { class: 'row', style: 'align-items:center' }, el('h4', { class: 'grow', style: 'margin:0' }, t(`cover.mf_${side}`)),
-    el('button', { class: 'btn small', onclick: () => {
-      const d = (status && status.defaults && status.defaults.rvc) || {};
-      ['protect', 'index_rate', 'envelope', 'f0', 'autotune', 'autotune_strength', 'clean', 'clean_strength'].forEach((k) => { if (d[k] !== undefined) c[k].set(d[k]); });
-      c.pitch.set(side === 'male' ? -12 : 0); c.vol.set(1); c.keep.set(false); updateVis(); changed();
-    } }, t('cover.restore_defaults'))), c.keep.el,
-    el('div', { class: 'cv-side-body' },
-      field(t('cover.model'), c.model), field(t('cover.pitch'), c.pitch), field(t('cover.volume'), c.vol),
-      details(t('cover.rvc_tune'), field(t('cover.protect'), c.protect), field(t('cover.index_rate'), c.index_rate),
-        field(t('cover.envelope'), c.envelope), field(t('cover.f0'), c.f0), el('div', { class: 'row' }, c.autotune.el, c.autotune_strength.el),
-        el('div', { class: 'row' }, c.clean.el, c.clean_strength.el))));
+  c.render = () => {
+    c.rvcOnlyBox.replaceChildren(
+      field(t('cover.protect'), c.protect), field(t('cover.index_rate'), c.index_rate),
+      field(t('cover.envelope'), c.envelope),
+      el('div', { class: 'row' }, c.autotune.el, c.autotune_strength.el),
+      el('div', { class: 'row' }, c.clean.el, c.clean_strength.el));
+    c.reflowOnlyBox.replaceChildren(
+      field(t('cover.reflow_step'), c.infer_step, t('cover.reflow_step_hint')),
+      field(t('cover.reflow_method'), c.method),
+      field(t('cover.reflow_threshold'), c.threshold, t('cover.reflow_threshold_hint')));
+    c.tuneDetails = details(t('cover.rvc_tune'), c.rvcOnlyBox, c.reflowOnlyBox, field(t('cover.f0'), c.f0));
+    c.box.replaceChildren(el('div', { class: 'row', style: 'align-items:center' }, el('h4', { class: 'grow', style: 'margin:0' }, t(`cover.mf_${side}`)),
+      el('button', { class: 'btn small', onclick: () => {
+        const d = (status && status.defaults && status.defaults.rvc) || {};
+        const m = modelByName(c.model.get());
+        if (m && m.engine === 'reflow_svc') {
+          c.f0.set(m.default_f0 || 'rmvpe'); c.infer_step.set(m.default_infer_step ?? 50);
+          c.method.set(m.default_method || 'euler'); c.threshold.set(m.default_threshold ?? -40);
+        } else {
+          ['protect', 'index_rate', 'envelope', 'f0', 'autotune', 'autotune_strength', 'clean', 'clean_strength'].forEach((k) => { if (d[k] !== undefined) c[k].set(d[k]); });
+        }
+        c.pitch.set(side === 'male' ? -12 : 0); c.vol.set(1); c.keep.set(false); updateVis(); changed();
+      } }, t('cover.restore_defaults'))), c.keep.el,
+      el('div', { class: 'cv-side-body' },
+        field(t('cover.model'), c.model), field(t('cover.pitch'), c.pitch), field(t('cover.volume'), c.vol),
+        c.tuneDetails));
+  };
   return c;
 }
 const male = sideControls('male');
@@ -208,24 +246,43 @@ const mfKeepWarn = el('p', { class: 'small cv-warn hidden' });
 const backingHint = el('p', { class: 'muted small' });
 const backingRvcHint = el('p', { class: 'muted small' });
 const sepStatus = el('p', { class: 'small' });
+const modelNote = el('p', { class: 'small muted hidden' });
+const reflowWarn = el('p', { class: 'small cv-warn hidden' });
+const rvcOnlyBox = el('div', { class: 'cv-rvc-only' });
+const reflowOnlyBox = el('div', { class: 'cv-reflow-only hidden' });
+let tuneDetails = null;
 let mfDetails = null;
 function sectionVoice() {
+  rvcOnlyBox.replaceChildren(
+    field(t('cover.protect'), rvc.protect, t('cover.protect_hint')),
+    field(t('cover.index_rate'), rvc.index_rate, t('cover.index_hint')),
+    field(t('cover.envelope'), rvc.envelope, t('cover.envelope_hint')),
+    el('div', { class: 'row' }, rvc.autotune.el, rvc.autotune_strength.el),
+    el('div', { class: 'row' }, rvc.clean.el, rvc.clean_strength.el));
+  reflowOnlyBox.replaceChildren(
+    field(t('cover.reflow_step'), rvc.infer_step, t('cover.reflow_step_hint')),
+    field(t('cover.reflow_method'), rvc.method),
+    field(t('cover.reflow_threshold'), rvc.threshold, t('cover.reflow_threshold_hint')));
+  tuneDetails = details(t('cover.rvc_tune'),
+    el('div', { class: 'row' }, el('button', { class: 'btn small', onclick: () => {
+      const d = (status && status.defaults && status.defaults.rvc) || {};
+      const m = modelByName(modelSel.get());
+      if (m && m.engine === 'reflow_svc') {
+        rvc.f0.set(m.default_f0 || 'rmvpe'); rvc.infer_step.set(m.default_infer_step ?? 50);
+        rvc.method.set(m.default_method || 'euler'); rvc.threshold.set(m.default_threshold ?? -40);
+      } else {
+        Object.entries(rvc).forEach(([k, c]) => { if (d[k] !== undefined) c.set(d[k]); });
+      }
+      updateVis(); changed();
+    } }, t('cover.restore_defaults'))),
+    rvcOnlyBox, reflowOnlyBox,
+    field(t('cover.f0'), rvc.f0));
   return el('div', { class: 'panel' },
     el('h3', {}, t('cover.voice')),
     mfActiveNote,
-    field(t('cover.model'), modelSel), field(t('cover.pitch'), pitchCtl, t('cover.pitch_hint')), pitchPresets,
-    details(t('cover.rvc_tune'),
-      el('div', { class: 'row' }, el('button', { class: 'btn small', onclick: () => {
-        const d = (status && status.defaults && status.defaults.rvc) || {};
-        Object.entries(rvc).forEach(([k, c]) => { if (d[k] !== undefined) c.set(d[k]); });
-        updateVis(); changed();
-      } }, t('cover.restore_defaults'))),
-      field(t('cover.protect'), rvc.protect, t('cover.protect_hint')),
-      field(t('cover.index_rate'), rvc.index_rate, t('cover.index_hint')),
-      field(t('cover.envelope'), rvc.envelope, t('cover.envelope_hint')),
-      field(t('cover.f0'), rvc.f0),
-      el('div', { class: 'row' }, rvc.autotune.el, rvc.autotune_strength.el),
-      el('div', { class: 'row' }, rvc.clean.el, rvc.clean_strength.el)),
+    field(t('cover.model'), modelSel), modelNote, reflowWarn,
+    field(t('cover.pitch'), pitchCtl, t('cover.pitch_hint')), pitchPresets,
+    tuneDetails,
     details(t('cover.separation'),
       field(t('sep.model'), sepSel), field(t('cover.vocal_mode'), vmodeSel), field(t('cover.karaoke_model'), karaokeSel), karaokeNote,
       field(t('cover.bgm_refine'), refineSel),
@@ -308,11 +365,14 @@ const mStart = timeInput();
 const mEnd = timeInput();
 const mMode = select(null, [['original', ''], ['mute', ''], ['rvc', ''], ['file', '']], () => updateMaskVis());
 const mr = {
-  model: select(null, []), pitch: slider(null, -24, 24, 1), protect: slider(null, 0, 0.5, 0.01),
+  model: select(null, [], () => updateMaskVis()), pitch: slider(null, -24, 24, 1), protect: slider(null, 0, 0.5, 0.01),
   index_rate: slider(null, 0, 1, 0.01), envelope: slider(null, 0, 1, 0.01),
   f0: select(null, [['rmvpe', 'rmvpe'], ['fcpe', 'fcpe'], ['crepe', 'crepe']]),
   autotune: check(null, 'cover.autotune', () => updateMaskVis()), autotune_strength: slider(null, 0, 1, 0.01),
   clean: check(null, 'cover.clean', () => updateMaskVis()), clean_strength: slider(null, 0, 1, 0.01),
+  infer_step: slider(null, 10, 100, 1),
+  method: select(null, [['euler', ''], ['rk4', '']]),
+  threshold: slider(null, -60, -20, 1),
   sep_on: check(null, 'cover.mask_sep_on', () => updateMaskVis()),
   sep_model: select(null, [['demucs', ''], ['bs_roformer', ''], ['mel_roformer', '']]),
   vocal_mode: select(null, [['full', ''], ['lead_keep_backing', ''], ['lead_keep_backing_x2', '']], () => updateMaskVis()),
@@ -342,16 +402,24 @@ const maskCancel = el('button', { class: 'btn small hidden', onclick: () => { ed
 const mSepBox = el('div', { class: 'cv-sub' });
 const mFileBox = el('div', { class: 'cv-sub' });
 const mRvcWrap = el('div', {});
+const mRvcOnlyBox = el('div', { class: 'cv-rvc-only' });
+const mReflowOnlyBox = el('div', { class: 'cv-reflow-only hidden' });
 
 function maskEditor() {
   mSepBox.replaceChildren(field(t('sep.model'), mr.sep_model), field(t('cover.vocal_mode'), mr.vocal_mode),
     field(t('cover.karaoke_model'), mr.karaoke_model), field(t('cover.bgm_refine'), mr.bgm_refine));
   mFileBox.replaceChildren(el('div', { class: 'row' }, mf_.file, mf_.info),
     field(t('cover.mask_target'), mf_.target), field(t('cover.mask_offset'), mf_.offset, t('cover.mask_offset_hint')), mf_.to_ai.el);
+  mRvcOnlyBox.replaceChildren(
+    field(t('cover.protect'), mr.protect), field(t('cover.index_rate'), mr.index_rate), field(t('cover.envelope'), mr.envelope),
+    el('div', { class: 'row' }, mr.autotune.el, mr.autotune_strength.el), el('div', { class: 'row' }, mr.clean.el, mr.clean_strength.el));
+  mReflowOnlyBox.replaceChildren(
+    field(t('cover.reflow_step'), mr.infer_step, t('cover.reflow_step_hint')),
+    field(t('cover.reflow_method'), mr.method),
+    field(t('cover.reflow_threshold'), mr.threshold, t('cover.reflow_threshold_hint')));
   mRvcWrap.replaceChildren(el('div', { class: 'cv-sub' },
-    field(t('cover.model'), mr.model), field(t('cover.pitch'), mr.pitch), field(t('cover.protect'), mr.protect),
-    field(t('cover.index_rate'), mr.index_rate), field(t('cover.envelope'), mr.envelope), field(t('cover.f0'), mr.f0),
-    el('div', { class: 'row' }, mr.autotune.el, mr.autotune_strength.el), el('div', { class: 'row' }, mr.clean.el, mr.clean_strength.el)), mr.sep_on.el, mSepBox);
+    field(t('cover.model'), mr.model), field(t('cover.pitch'), mr.pitch), mRvcOnlyBox, mReflowOnlyBox,
+    field(t('cover.f0'), mr.f0)), mr.sep_on.el, mSepBox);
   return el('div', { class: 'cv-editor' },
     el('div', { class: 'row' }, el('span', {}, t('cover.start')), mStart.el, el('span', {}, t('cover.end')), mEnd.el),
     field(t('cover.mask_mode'), mMode), mRvcWrap, mFileBox,
@@ -362,6 +430,9 @@ function updateMaskVis() {
   mFileBox.classList.toggle('hidden', mode !== 'file');
   const rvcVisible = mode === 'rvc' || (mode === 'file' && mf_.to_ai.get() && mf_.target.get() === 'vocal');
   mRvcWrap.classList.toggle('hidden', !rvcVisible);
+  const mrRf = modelEngine(mr.model.get()) === 'reflow_svc';
+  mRvcOnlyBox.classList.toggle('hidden', mrRf);
+  mReflowOnlyBox.classList.toggle('hidden', !mrRf);
   mr.sep_on.el.classList.toggle('hidden', mode !== 'rvc');
   mSepBox.classList.toggle('hidden', mode !== 'rvc' || !mr.sep_on.get());
   mr.karaoke_model.el.closest('.cv-field')?.classList.toggle('hidden', mr.vocal_mode.get() === 'full');
@@ -383,7 +454,8 @@ function addMask() {
   const m = { start, end, mode: mMode.get() };
   const rvcParams = () => ({ model: mr.model.get(), pitch: mr.pitch.get(), protect: mr.protect.get(), index_rate: mr.index_rate.get(),
     envelope: mr.envelope.get(), f0: mr.f0.get(), autotune: mr.autotune.get(), autotune_strength: mr.autotune_strength.get(),
-    clean: mr.clean.get(), clean_strength: mr.clean_strength.get() });
+    clean: mr.clean.get(), clean_strength: mr.clean_strength.get(),
+    infer_step: mr.infer_step.get(), method: mr.method.get(), threshold: mr.threshold.get() });
   if (m.mode === 'rvc') {
     m.rvc = rvcParams();
     if (mr.sep_on.get()) {
@@ -414,6 +486,9 @@ function editMask(i) {
   mr.index_rate.set(r.index_rate ?? cur.rvc.index_rate); mr.envelope.set(r.envelope ?? cur.rvc.envelope); mr.f0.set(r.f0 || cur.rvc.f0);
   mr.autotune.set(r.autotune ?? cur.rvc.autotune); mr.autotune_strength.set(r.autotune_strength ?? cur.rvc.autotune_strength);
   mr.clean.set(r.clean ?? cur.rvc.clean); mr.clean_strength.set(r.clean_strength ?? cur.rvc.clean_strength);
+  mr.infer_step.set(r.infer_step ?? cur.rvc.infer_step ?? 50);
+  mr.method.set(r.method || cur.rvc.method || 'euler');
+  mr.threshold.set(r.threshold ?? cur.rvc.threshold ?? -40);
   mr.sep_on.set(!!m.sep);
   if (m.sep) { mr.sep_model.set(m.sep.sep_model); mr.vocal_mode.set(m.sep.vocal_mode); mr.bgm_refine.set(m.sep.bgm_refine); mr.karaoke_model.set(m.sep.karaoke_model || 'aufr33'); }
   if (m.mode === 'file') {
@@ -522,6 +597,7 @@ function writeForm(p) {
   if (editingMask < 0) {   // keep a section that is being edited
     mr.model.set(p.model); mr.pitch.set(p.pitch); mr.protect.set(p.rvc.protect); mr.index_rate.set(p.rvc.index_rate);
     mr.envelope.set(p.rvc.envelope); mr.f0.set(p.rvc.f0);
+    mr.infer_step.set(p.rvc.infer_step ?? 50); mr.method.set(p.rvc.method || 'euler'); mr.threshold.set(p.rvc.threshold ?? -40);
   }
   updateVis(); updateMaskVis();
 }
@@ -548,7 +624,27 @@ function updateVis() {
   backingRvcHint.classList.toggle('hidden', !bvShown);
   backingRvcHint.textContent = !backingCtl.get() ? t('cover.backing_rvc_needs_on') : (backingRvcCtl.get() ? t('cover.backing_rvc_hint_on') : t('cover.backing_rvc_hint_off'));
   vmodeSel.el.disabled = mf;
-  [male, female].forEach((s) => s.box.querySelector('.cv-side-body').classList.toggle('hidden', s.keep.get()));
+  [male, female].forEach((s) => {
+    s.box.querySelector('.cv-side-body').classList.toggle('hidden', s.keep.get());
+    const sRf = modelEngine(s.model.get()) === 'reflow_svc';
+    s.rvcOnlyBox.classList.toggle('hidden', sRf);
+    s.reflowOnlyBox.classList.toggle('hidden', !sRf);
+    const sm = s.tuneDetails && s.tuneDetails.querySelector('summary');
+    if (sm) sm.textContent = t(sRf ? 'cover.reflow_tune' : 'cover.rvc_tune');
+  });
+  const selModel = modelByName(modelSel.get());
+  const isRf = !!(selModel && selModel.engine === 'reflow_svc');
+  rvcOnlyBox.classList.toggle('hidden', isRf);
+  reflowOnlyBox.classList.toggle('hidden', !isRf);
+  const tuneSum = tuneDetails && tuneDetails.querySelector('summary');
+  if (tuneSum) tuneSum.textContent = t(isRf ? 'cover.reflow_tune' : 'cover.rvc_tune');
+  const pitchNote = selModel && selModel.recommended_pitch_note ? selModel.recommended_pitch_note : '';
+  modelNote.textContent = pitchNote;
+  modelNote.classList.toggle('hidden', !pitchNote || mf);
+  const rfSt = status && status.reflow;
+  const rfBad = isRf && !mf && rfSt && !rfSt.ready;
+  reflowWarn.textContent = rfBad ? t('cover.reflow_missing', (rfSt.missing || []).join(', ')) : '';
+  reflowWarn.classList.toggle('hidden', !rfBad);
   page.querySelectorAll('.cv-sides').forEach((n) => n.classList.toggle('hidden', !mf));
   modelSel.el.disabled = mf;
   pitchCtl.el.querySelectorAll('input').forEach((i) => { i.disabled = mf; });
@@ -608,6 +704,7 @@ function translateOptions() {
   [karaokeSel.el, mr.karaoke_model.el].forEach((s) => lab(s, 'cover.karaoke.'));
   [refineSel.el, mr.bgm_refine.el].forEach((s) => lab(s, 'cover.refine.'));
   lab(rvc.f0.el, 'cover.f0.');
+  [rvc.method.el, male.method.el, female.method.el, mr.method.el].forEach((s) => lab(s, 'cover.reflow_method.'));
   lab(mfSep.el, 'cover.mfsep.');
   lab(trEmb, 'cover.train_emb.');
   lab(mMode.el, 'cover.mask.');
@@ -1093,8 +1190,9 @@ const modelsList = el('div', { class: 'list' });
 const importPath = el('input', { type: 'text', style: 'flex:1;min-width:220px', placeholder: 'D:\\voice-models' });
 const upName = el('input', { type: 'text', placeholder: 'My_Voice', style: 'width:140px' });
 const importName = el('input', { type: 'text', style: 'width:150px', 'data-i18n-placeholder': 'cover.import_name' });
-const upPth = el('input', { type: 'file', accept: '.pth' });
+const upPth = el('input', { type: 'file', accept: '.pth,.pt' });
 const upIdx = el('input', { type: 'file', accept: '.index' });
+const upCfg = el('input', { type: 'file', accept: '.yaml,.yml' });
 
 // ---------------- convergence (the old "收斂曲線與中間版本" panel)
 // mel loss: thin line per epoch, thick 5-epoch average, kept versions dashed, values on hover
@@ -1234,9 +1332,10 @@ function renderModels() {
   }
   modelsList.replaceChildren(...(ms.length ? ms.map((m) => el('div', { class: 'cv-model' },
     el('div', { class: 'row' },
-      el('b', { class: 'grow' }, m.name),
-      embedderTag(m) ? el('span', { class: 'tag' }, embedderTag(m)) : null,
-      el('span', { class: 'muted small' }, `${fmtBytes(m.size)}${m.index ? '' : ' · ' + t('cover.no_index')}`),
+      el('span', { class: 'tag' }, engineBadge(m)),
+      el('b', { class: 'grow' }, m.name + (m.display_name ? ` · ${m.display_name}` : '')),
+      m.engine !== 'reflow_svc' && embedderTag(m) ? el('span', { class: 'tag' }, embedderTag(m)) : null,
+      el('span', { class: 'muted small' }, m.engine === 'reflow_svc' ? fmtBytes(m.size) : `${fmtBytes(m.size)}${m.index ? '' : ' · ' + t('cover.no_index')}`),
       m.has_loss ? el('button', { class: 'btn small', onclick: () => showLoss(m.name) }, t('cover.loss')) : null,
       el('button', { class: 'btn small danger', onclick: async () => {
         if (!(await confirmDialog(t('cover.model_delete_confirm', m.name), t('common.delete')))) return;
@@ -1297,15 +1396,17 @@ function sectionModels() {
     el('div', { class: 'section' },
       el('div', { class: 'cv-label' }, t('cover.upload_model')),
       el('div', { class: 'row' }, upName),
-      el('div', { class: 'row' }, el('span', { class: 'small muted', style: 'width:52px' }, '.pth'), upPth),
-      el('div', { class: 'row' }, el('span', { class: 'small muted', style: 'width:52px' }, '.index'), upIdx,
+      el('div', { class: 'row' }, el('span', { class: 'small muted', style: 'width:76px' }, '.pth / .pt'), upPth),
+      el('div', { class: 'row' }, el('span', { class: 'small muted', style: 'width:76px' }, '.index'), upIdx),
+      el('div', { class: 'row' }, el('span', { class: 'small muted', style: 'width:76px' }, t('cover.upload_config')), upCfg,
         el('button', { class: 'btn', onclick: async () => {
           const f = upPth.files && upPth.files[0];
           if (!f) { toast(t('lib.pick_file'), true); return; }
           const fd = new FormData();
-          fd.append('name', upName.value || f.name.replace(/\.pth$/i, ''));
+          fd.append('name', upName.value || f.name.replace(/\.(pth|pt)$/i, ''));
           fd.append('pth', f, f.name);
           if (upIdx.files && upIdx.files[0]) fd.append('index', upIdx.files[0], upIdx.files[0].name);
+          if (upCfg.files && upCfg.files[0]) fd.append('config', upCfg.files[0], upCfg.files[0].name);
           try { const res = await api.upload('/api/cover/models/upload', fd); toast(t('cover.uploaded', res.name)); await loadStatus(); useEpoch(res.name, 0); }
           catch (err) { toast(errorText(err), true); }
         } }, t('cover.upload')))));
@@ -1420,6 +1521,7 @@ trStop.addEventListener('click', async () => {
 function sectionTrain() {
   return foldPanel('train', t('cover.train'), null,
     el('p', { class: 'muted small' }, t('cover.train_hint')),
+    el('p', { class: 'muted small' }, t('cover.train_reflow_note')),
     field(t('cover.train_name'), trName, t('cover.train_name_hint')),
     (() => { const f = field(t('cover.train_files'), el('span', { class: 'row' }, trFiles, trFileInfo)); f.append(trFileList); return f; })(),
     field(t('cover.train_paths'), trPaths),

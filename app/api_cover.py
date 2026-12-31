@@ -101,28 +101,48 @@ def _sanitize_name(raw: str) -> str:
 
 
 def _copy_model(src_dir: Path | None, pth: Path | None, dest: Path, index: Path | None = None) -> None:
-    """Copy one model (weights, index, notes, epoch versions) into dest atomically."""
+    """Copy one RVC (.pth) or ReFlow (.pt + config.yaml) model into dest atomically."""
     tmp = dest.with_name(f"_{dest.name}.importing")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     try:
         if src_dir is not None:
-            for f in src_dir.iterdir():
-                if f.is_file() and f.suffix.lower() in (".pth", ".index", ".txt"):
-                    shutil.copy2(f, tmp / f.name)
-            ep = src_dir / "epochs"
-            if ep.is_dir():
-                (tmp / "epochs").mkdir()
-                for f in ep.iterdir():
-                    if f.is_file() and (cover.EPOCH_FILE.search(f.name) or f.name == "loss.json"):
-                        shutil.copy2(f, tmp / "epochs" / f.name)
+            if cover.is_reflow_dir(src_dir):
+                for f in src_dir.iterdir():
+                    if f.is_file() and (
+                        f.suffix.lower() in (".pt", ".txt")
+                        or f.name.lower() in ("config.yaml", "reflow.json")
+                    ):
+                        shutil.copy2(f, tmp / f.name)
+            else:
+                for f in src_dir.iterdir():
+                    if f.is_file() and f.suffix.lower() in (".pth", ".index", ".txt"):
+                        shutil.copy2(f, tmp / f.name)
+                ep = src_dir / "epochs"
+                if ep.is_dir():
+                    (tmp / "epochs").mkdir()
+                    for f in ep.iterdir():
+                        if f.is_file() and (cover.EPOCH_FILE.search(f.name) or f.name == "loss.json"):
+                            shutil.copy2(f, tmp / "epochs" / f.name)
         if pth is not None:
             shutil.copy2(pth, tmp / pth.name)
-            base = re.sub(r"_\d+e(_\d+s)?$", "", pth.stem)
-            idx = index or next(iter(sorted(pth.parent.glob(glob_escape(base) + "*.index"))), None)
-            if idx and idx.is_file():
-                shutil.copy2(idx, tmp / idx.name)
-        if not any(tmp.glob("*.pth")):
+            if pth.suffix.lower() == ".pt":
+                cfg = pth.parent / "config.yaml"
+                if not cfg.is_file():
+                    raise CoverError("no_config_file")
+                shutil.copy2(cfg, tmp / "config.yaml")
+                meta = pth.parent / "reflow.json"
+                if meta.is_file():
+                    shutil.copy2(meta, tmp / "reflow.json")
+                for txt in pth.parent.glob("*.txt"):
+                    if txt.is_file():
+                        shutil.copy2(txt, tmp / txt.name)
+            else:
+                base = re.sub(r"_\d+e(_\d+s)?$", "", pth.stem)
+                idx = index or next(iter(sorted(pth.parent.glob(glob_escape(base) + "*.index"))), None)
+                if idx and idx.is_file():
+                    shutil.copy2(idx, tmp / idx.name)
+        if not any(tmp.glob("*.pth")) and not cover.is_reflow_dir(tmp):
             raise CoverError("no_model_file")
         atomic_replace(tmp, dest, allow_copy_fallback=False)
     except Exception:
@@ -156,6 +176,36 @@ def router(ctx: Context) -> APIRouter:
         pre = a / "rvc/models/pretraineds/hifi-gan"
         return {"ready": not missing, "missing": missing,
                 "train_ready": not missing and (pre / "f0G40k.pth").is_file() and (pre / "f0D40k.pth").is_file()}
+
+    def reflow_rmvpe_path() -> Path:
+        primary = paths.models / "rmvpe" / "rmvpe.pt"
+        if primary.is_file():
+            return primary
+        fallback = paths.applio / "rvc" / "models" / "predictors" / "rmvpe.pt"
+        return fallback if fallback.is_file() else primary
+
+    def reflow_status() -> dict[str, Any]:
+        rf = paths.reflow_svc
+        cv = paths.applio / "rvc" / "models" / "embedders" / "contentvec"
+        hg = paths.reflow_models / "nsf_hifigan"
+        rmvpe = reflow_rmvpe_path()
+        missing = [n for n, ok in (
+            ("applio_env", bool(applio_python())),
+            ("reflow_code", (rf / "reflow" / "vocoder.py").is_file() and (rf / "slicer.py").is_file()),
+            ("contentvec", (cv / "config.json").is_file() and (cv / "pytorch_model.bin").is_file()),
+            ("rmvpe", rmvpe.is_file()),
+            ("nsf_hifigan", (hg / "config.json").is_file() and (hg / "model").is_file()),
+        ) if not ok]
+        return {"ready": not missing, "missing": missing}
+
+    def reflow_config() -> dict[str, str]:
+        return {
+            "python": applio_python(),
+            "dir": str(paths.reflow_svc),
+            "contentvec_dir": str(paths.applio / "rvc" / "models" / "embedders" / "contentvec"),
+            "rmvpe_path": str(reflow_rmvpe_path()),
+            "vocoder_dir": str(paths.reflow_models / "nsf_hifigan"),
+        }
 
     def manifest_file(key: str) -> str:
         try:
@@ -293,7 +343,7 @@ def router(ctx: Context) -> APIRouter:
     @r.get("/api/cover/status")
     def status():
         train = active_job("cover_train")
-        return {"applio": applio_status(), "separators": separators(), "instruments": instruments(),
+        return {"applio": applio_status(), "reflow": reflow_status(), "separators": separators(), "instruments": instruments(),
                 "rubberband": rubberband_ok(),
                 "becruily": {"path": str(becruily_file()), "url": BECRUILY_URL, "ready": becruily_ready()},
                 "models": cover.list_models(voices()), "defaults": defaults(), "training": train,
@@ -329,13 +379,20 @@ def router(ctx: Context) -> APIRouter:
                     skipped.append({"source": name_raw, "reason": exc.code})
 
             if src.is_file():
-                if src.suffix.lower() != ".pth":
+                suf = src.suffix.lower()
+                if suf == ".pth":
+                    one(body.get("name") or re.sub(r"_\d+e(_\d+s)?$", "", src.stem) or src.stem, None, src)
+                elif suf == ".pt":
+                    if not (src.parent / "config.yaml").is_file():
+                        raise CoverError("no_config_file")
+                    one(body.get("name") or src.parent.name, None, src)
+                else:
                     raise CoverError("no_model_file")
-                one(body.get("name") or re.sub(r"_\d+e(_\d+s)?$", "", src.stem) or src.stem, None, src)
-            elif any(src.glob("*.pth")):
+            elif any(src.glob("*.pth")) or cover.is_reflow_dir(src):
                 one(body.get("name") or src.name, src, None)
             else:
-                subs = [d for d in sorted(src.iterdir()) if d.is_dir() and any(d.glob("*.pth"))]
+                subs = [d for d in sorted(src.iterdir())
+                        if d.is_dir() and (any(d.glob("*.pth")) or cover.is_reflow_dir(d))]
                 if not subs:
                     raise CoverError("no_model_file")
                 for d in subs:
@@ -349,14 +406,19 @@ def router(ctx: Context) -> APIRouter:
             return err("import_failed", 500, detail=str(exc)[-300:])
 
     @r.post("/api/cover/models/upload")
-    async def upload_model(name: str = Form(...), pth: UploadFile = File(...), index: UploadFile | None = File(None)):
+    async def upload_model(name: str = Form(...), pth: UploadFile = File(...), index: UploadFile | None = File(None),
+                           config: UploadFile | None = File(None), meta: UploadFile | None = File(None)):
         clean = _sanitize_name(name)
         if not clean:
             return err("invalid_model_name")
         if cover.model_dir(voices(), clean):
             return err("model_exists", 409)
-        if not (pth.filename or "").lower().endswith(".pth"):
+        orig_name = (pth.filename or "").lower()
+        is_pt = orig_name.endswith(".pt")
+        if not orig_name.endswith(".pth") and not is_pt:
             return err("no_model_file")
+        if is_pt and (config is None or not config.filename):
+            return err("no_config_file")
         tmp = voices() / f"_{clean}.uploading"
         shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir(parents=True)
@@ -366,7 +428,16 @@ def router(ctx: Context) -> APIRouter:
                 shutil.copyfileobj(up.file, fh, 1 << 20)
         try:
             await run_in_threadpool(save, pth, tmp / os.path.basename(pth.filename.replace("\\", "/")))
-            if index is not None and index.filename:
+            if is_pt:
+                cfg_name = (config.filename or "").lower()
+                if not cfg_name.endswith((".yaml", ".yml")):
+                    raise CoverError("no_config_file")
+                await run_in_threadpool(save, config, tmp / "config.yaml")
+                if meta is not None and meta.filename and meta.filename.lower().endswith(".json"):
+                    await run_in_threadpool(save, meta, tmp / "reflow.json")
+                if not cover.is_reflow_dir(tmp):
+                    raise CoverError("no_config_file")
+            elif index is not None and index.filename:
                 if not index.filename.lower().endswith(".index"):
                     raise CoverError("invalid_index_file")
                 await run_in_threadpool(save, index, tmp / os.path.basename(index.filename.replace("\\", "/")))
@@ -654,11 +725,17 @@ def router(ctx: Context) -> APIRouter:
                      reuse: dict | None = None, reuse_backings: list | None = None) -> dict:
         plan = cover.plan(sdir, song, p, resolver(), reuse=reuse, reuse_backings=reuse_backings)
         check_separators(plan)
-        if plan["need_gpu"] and not applio_status()["ready"] and any(
-                not (sdir / t["output"]).is_file() for t in plan["rvc_tasks"]):
-            raise CoverError("applio_missing", 409)
+        if plan["need_gpu"]:
+            pending = [t for t in plan["rvc_tasks"] if not (sdir / t["output"]).is_file()]
+            need_rvc = any((t.get("engine") or "rvc") == "rvc" for t in pending)
+            need_reflow = any(t.get("engine") == "reflow_svc" for t in pending)
+            if need_rvc and not applio_status()["ready"]:
+                raise CoverError("applio_missing", 409)
+            if need_reflow and not reflow_status()["ready"]:
+                raise CoverError("reflow_missing", 409)
         payload = {"song_dir": str(sdir), "plan": plan, "params": p, "version": version, "render": render,
                    "applio": {"python": applio_python(), "dir": str(paths.applio)},
+                   "reflow": reflow_config(),
                    "soundfonts": str(paths.soundfonts)}
         lane = "gpu" if plan["need_gpu"] else "cpu"
         return ctx.submit(kind="cover", lane=lane, script="cover_run.py", input=payload,

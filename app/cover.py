@@ -32,6 +32,11 @@ from . import stems as stems_mod
 from .settings import replace_json
 
 F0_METHODS = ("rmvpe", "fcpe", "crepe")
+ENGINES = ("rvc", "reflow_svc")
+REFLOW_METHODS = ("euler", "rk4")
+REFLOW_F0_METHODS = ("rmvpe", "fcpe", "crepe")
+REFLOW_DEFAULTS = {"infer_step": 50, "method": "euler", "threshold": -40}
+REFLOW_STEP_FILE = re.compile(r"^model_(\d+)\.pt$", re.I)
 SEPARATORS = ("demucs", "bs_roformer", "mel_roformer")
 VOCAL_MODES = ("full", "lead_keep_backing", "lead_keep_backing_x2")
 LEAD_MODES = ("lead_keep_backing", "lead_keep_backing_x2")
@@ -93,16 +98,23 @@ def clean_model_name(v: Any) -> str:
 
 def clean_rvc(p: Any, base: dict | None = None) -> dict:
     p = p if isinstance(p, dict) else {}
-    b = dict(RVC_DEFAULTS)
+    b = {**RVC_DEFAULTS, **REFLOW_DEFAULTS}
     b.update(base or {})
-    return {"protect": _num(p.get("protect", b["protect"]), b["protect"], 0, 0.5),
-            "index_rate": _num(p.get("index_rate", b["index_rate"]), b["index_rate"], 0, 1),
-            "f0": p.get("f0") if p.get("f0") in F0_METHODS else b["f0"],
-            "envelope": _num(p.get("envelope", b["envelope"]), b["envelope"], 0, 1),
-            "autotune": bool(p.get("autotune", b["autotune"])),
-            "autotune_strength": _num(p.get("autotune_strength", b["autotune_strength"]), b["autotune_strength"], 0, 1),
-            "clean": bool(p.get("clean", b["clean"])),
-            "clean_strength": _num(p.get("clean_strength", b["clean_strength"]), b["clean_strength"], 0, 1)}
+    out = {"protect": _num(p.get("protect", b["protect"]), b["protect"], 0, 0.5),
+           "index_rate": _num(p.get("index_rate", b["index_rate"]), b["index_rate"], 0, 1),
+           "f0": p.get("f0") if p.get("f0") in F0_METHODS else b["f0"],
+           "envelope": _num(p.get("envelope", b["envelope"]), b["envelope"], 0, 1),
+           "autotune": bool(p.get("autotune", b["autotune"])),
+           "autotune_strength": _num(p.get("autotune_strength", b["autotune_strength"]), b["autotune_strength"], 0, 1),
+           "clean": bool(p.get("clean", b["clean"])),
+           "clean_strength": _num(p.get("clean_strength", b["clean_strength"]), b["clean_strength"], 0, 1),
+           "infer_step": _int(p.get("infer_step", b["infer_step"]), b["infer_step"], 10, 100),
+           "method": p.get("method") if p.get("method") in REFLOW_METHODS else b["method"],
+           "threshold": _int(p.get("threshold", b["threshold"]), b["threshold"], -60, -20)}
+    raw_spk = p.get("spk_id") if "spk_id" in p else (base.get("spk_id") if isinstance(base, dict) and "spk_id" in base else None)
+    if raw_spk is not None and raw_spk != "":
+        out["spk_id"] = _int(raw_spk, 1, 1, 10000)
+    return out
 
 
 def clean_mix(p: Any) -> dict:
@@ -246,6 +258,56 @@ def model_files(d: Path) -> tuple[Path | None, Path | None]:
     return (pths[0] if pths else None), (idx[0] if idx else None)
 
 
+def _read_reflow_meta(d: Path) -> dict:
+    data = read_json(d / "reflow.json", {})
+    return data if isinstance(data, dict) else {}
+
+
+def _is_reflow_config(cfg: Path) -> bool:
+    try:
+        text = cfg.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+    return bool(re.search(r"type\s*:\s*['\"]?RectifiedFlow", text))
+
+
+def reflow_model_files(d: Path) -> tuple[Path | None, Path | None, dict]:
+    """Return (checkpoint.pt, config.yaml, reflow_meta) if d holds a ReFlow-VAE-SVC model."""
+    if not d.is_dir():
+        return None, None, {}
+    meta = _read_reflow_meta(d)
+    cfg_name = os.path.basename(str(meta.get("config") or "config.yaml"))
+    cfg = d / cfg_name if cfg_name else d / "config.yaml"
+    if not cfg.is_file():
+        return None, None, {}
+    if meta.get("engine") != "reflow_svc" and not _is_reflow_config(cfg):
+        return None, None, {}
+    ckpt: Path | None = None
+    default_ckpt = os.path.basename(str(meta.get("default_ckpt") or ""))
+    if default_ckpt and (d / default_ckpt).is_file():
+        ckpt = d / default_ckpt
+    else:
+        pts = [x for x in d.glob("*.pt") if x.is_file() and "opt" not in x.stem.lower()]
+        stepped = []
+        for x in pts:
+            m = REFLOW_STEP_FILE.match(x.name)
+            if m:
+                stepped.append((int(m.group(1)), x))
+        if stepped:
+            stepped.sort(key=lambda pair: pair[0], reverse=True)
+            ckpt = stepped[0][1]
+        elif pts:
+            pts.sort(key=lambda x: x.stat().st_mtime, reverse=True)
+            ckpt = pts[0]
+    if not ckpt:
+        return None, None, {}
+    return ckpt, cfg, meta
+
+
+def is_reflow_dir(d: Path) -> bool:
+    return bool(reflow_model_files(d)[0])
+
+
 _EMB_CACHE: dict[tuple, str] = {}
 
 
@@ -308,9 +370,6 @@ def list_models(voices: Path) -> list[dict]:
     for d in sorted(voices.iterdir(), key=lambda x: x.name.lower()):
         if not d.is_dir() or d.name.startswith((".", "_")) or not MODEL_NAME.match(d.name):
             continue
-        pth, idx = model_files(d)
-        if not pth:
-            continue
         desc = ""
         for txt in d.glob("*.txt"):
             try:
@@ -318,18 +377,61 @@ def list_models(voices: Path) -> list[dict]:
             except OSError:
                 pass
             break
-        out.append({"name": d.name, "pth": pth.name, "index": idx.name if idx else None, "size": pth.stat().st_size,
-                    "mtime": pth.stat().st_mtime, "epochs": epoch_files(d), "embedder": pth_embedder(pth),
-                    "has_loss": (d / "epochs" / "loss.json").is_file(), "description": desc})
+        ckpt, cfg, meta = reflow_model_files(d)
+        if ckpt and cfg:
+            def_f0 = meta.get("default_f0") if meta.get("default_f0") in REFLOW_F0_METHODS else "rmvpe"
+            def_method = meta.get("default_method") if meta.get("default_method") in REFLOW_METHODS else "euler"
+            out.append({
+                "name": d.name,
+                "engine": "reflow_svc",
+                "pth": ckpt.name,
+                "index": None,
+                "config": cfg.name,
+                "size": ckpt.stat().st_size,
+                "mtime": ckpt.stat().st_mtime,
+                "epochs": [],
+                "embedder": "contentvec768l12",
+                "has_loss": False,
+                "description": desc,
+                "display_name": str(meta.get("display_name") or ""),
+                "spk_id": _int(meta.get("spk_id", 1), 1, 1, 10000),
+                "default_f0": def_f0,
+                "default_infer_step": _int(meta.get("default_infer_step", 50), 50, 10, 100),
+                "default_method": def_method,
+                "default_threshold": _int(meta.get("default_threshold", -40), -40, -60, -20),
+                "recommended_pitch_note": str(meta.get("recommended_pitch_note") or ""),
+            })
+            continue
+        pth, idx = model_files(d)
+        if not pth:
+            continue
+        out.append({"name": d.name, "engine": "rvc", "pth": pth.name, "index": idx.name if idx else None,
+                    "size": pth.stat().st_size, "mtime": pth.stat().st_mtime, "epochs": epoch_files(d),
+                    "embedder": pth_embedder(pth), "has_loss": (d / "epochs" / "loss.json").is_file(),
+                    "description": desc})
     return out
 
 
 def resolve_model(voices: Path, name: str) -> dict:
-    """name or name__e<epoch> -> {"pth", "index", "sig"}; raises CoverError(model_not_found)."""
+    """name or name__e<epoch> -> {"engine", "pth", "index", "sig", ...}; raises CoverError(model_not_found)."""
     base, _, ep = name.partition("__e")
     d = model_dir(voices, base)
     if not d:
         raise CoverError("model_not_found", 404)
+
+    def sig(p: Path | None) -> str:
+        if not p:
+            return ""
+        st = p.stat()
+        return f"{p.name}|{st.st_size}|{int(st.st_mtime)}"
+
+    if not ep:
+        ckpt, cfg, meta = reflow_model_files(d)
+        if ckpt and cfg:
+            return {"name": name, "engine": "reflow_svc", "pth": str(ckpt), "index": "", "config": str(cfg),
+                    "spk_id": _int(meta.get("spk_id", 1), 1, 1, 10000),
+                    "sig": sig(ckpt) + "#" + sig(cfg), "embedder": "contentvec768l12"}
+
     pth, idx = model_files(d)
     if ep:
         hit = [e for e in epoch_files(d) if str(e["epoch"]) == ep]
@@ -339,13 +441,8 @@ def resolve_model(voices: Path, name: str) -> dict:
     if not pth:
         raise CoverError("model_not_found", 404)
 
-    def sig(p: Path | None) -> str:
-        if not p:
-            return ""
-        st = p.stat()
-        return f"{p.name}|{st.st_size}|{int(st.st_mtime)}"
-    return {"name": name, "pth": str(pth), "index": str(idx) if idx else "", "sig": sig(pth) + "#" + sig(idx),
-            "embedder": pth_embedder(pth)}
+    return {"name": name, "engine": "rvc", "pth": str(pth), "index": str(idx) if idx else "",
+            "sig": sig(pth) + "#" + sig(idx), "embedder": pth_embedder(pth)}
 
 
 # ------------------------------------------------------------------ planning
@@ -416,11 +513,28 @@ def plan(song_dir: Path, song: dict, p: dict, resolve: Callable[[str], dict],
     def rvc_task(input_rel: str, model: str, pitch: int, r: dict, label: str, input_sig: str | None = None,
                  title: str | None = None) -> str:
         m = resolve(model)
+        engine = m.get("engine") or "rvc"
+        if engine == "reflow_svc":
+            f0 = r.get("f0") if r.get("f0") in REFLOW_F0_METHODS else "rmvpe"
+            infer_step = _int(r.get("infer_step", REFLOW_DEFAULTS["infer_step"]), REFLOW_DEFAULTS["infer_step"], 10, 100)
+            method = r.get("method") if r.get("method") in REFLOW_METHODS else REFLOW_DEFAULTS["method"]
+            threshold = _int(r.get("threshold", REFLOW_DEFAULTS["threshold"]), REFLOW_DEFAULTS["threshold"], -60, -20)
+            spk_id = _int(r.get("spk_id") or m.get("spk_id") or 1, 1, 1, 10000)
+            h = _h("reflow_svc", input_sig or input_rel, m["sig"], pitch, f0, infer_step, method, threshold, spk_id)
+            out = f"cover/rvc/{h}.wav"
+            if not any(t["output"] == out for t in rvc_tasks):
+                rvc_tasks.append({"engine": "reflow_svc", "input": input_rel, "output": out,
+                                  "pth": m["pth"], "config": m.get("config") or "", "index": "",
+                                  "pitch": pitch, "f0": f0, "infer_step": infer_step, "method": method,
+                                  "threshold": threshold, "spk_id": spk_id,
+                                  "embedder": m.get("embedder") or "contentvec768l12",
+                                  "label": label, "title": title or titles.get(label, label), "sig": m["sig"]})
+            return out
         h = _h("rvc", input_sig or input_rel, m["sig"], pitch, _rvc_sig(r))
         out = f"cover/rvc/{h}.wav"
         if not any(t["output"] == out for t in rvc_tasks):
-            rvc_tasks.append({"input": input_rel, "output": out, "pth": m["pth"], "index": m["index"], "pitch": pitch,
-                              "embedder": m.get("embedder") or "contentvec",
+            rvc_tasks.append({"engine": "rvc", "input": input_rel, "output": out, "pth": m["pth"], "index": m["index"],
+                              "pitch": pitch, "embedder": m.get("embedder") or "contentvec",
                               "label": label, "title": title or titles.get(label, label), "sig": m["sig"],
                               **{k: r[k] for k in RVC_DEFAULTS}})
         return out

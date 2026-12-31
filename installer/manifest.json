@@ -56,6 +56,32 @@
       }
     }
   },
+  "reflow_svc": {
+    "commit": "0550d0efd84027e4547f698b49c58f19c52ab984",
+    "url": "https://github.com/yxlllc/ReFlow-VAE-SVC/archive/0550d0efd84027e4547f698b49c58f19c52ab984.zip",
+    "size": 75830,
+    "sha256": "b262c259f4dba2ee647f846dcaf2cc52fedfb7278cd6fef6e4ccfb7f50553af4",
+    "license": "MIT",
+    "munch_version": "4.0.0",
+    "note": "ReFlow-VAE-SVC inference code (patched for Python 3.12 / PyTorch 2.x / transformers 5.x) reusing Applio's Python env, ContentVec, and RMVPE.",
+    "vocoder": {
+      "name": "nsf_hifigan_20221211",
+      "url": "https://github.com/openvpi/vocoders/releases/download/nsf-hifigan-v1/nsf_hifigan_20221211.zip",
+      "size": 52778967,
+      "sha256": "d86ea84b7e2c9169afb5ccbb720b5542704be519c643f698332f2014a8f2d6bd",
+      "license": "MIT (OpenVPI)",
+      "files": {
+        "config.json": {
+          "size": 845,
+          "sha256": "9707614b59c299766a91ea25b5ec62cfd813a45a902766c454f75b6868118684"
+        },
+        "model": {
+          "size": 56825430,
+          "sha256": "2c576b63b7ed952161b70fad34e0562ace502ce689195520d8a2a6c051de29d6"
+        }
+      }
+    }
+  },
   "models": {
     "htdemucs": {
       "file": "torch/hub/checkpoints/955717e8-8726e21a.th",

@@ -6,7 +6,7 @@ Sing & record, AI cover and lyric music videos in one local Windows program.
 
 - **Library** — import a song once (YouTube or file); separated stems are cached and shared.
 - **Sing & record** — pitch-guided singing, scoring, whole-song and segment recording, post-production.
-- **AI cover** — RVC voice conversion (Applio), versions, quick remix, vocal sections, duet, training.
+- **AI cover** — RVC (Applio) and ReFlow-VAE-SVC local inference, versions, quick remix, vocal sections, duet; local RVC training, or import / cloud-train ReFlow models with [`tools/colab/ReFlow_VAE_SVC_Train.ipynb`](tools/colab/ReFlow_VAE_SVC_Train.ipynb).
 - **MV** — 1080p 60 fps lyric videos with Whisper alignment and karaoke colouring.
 
 Songs, recordings and models are worked on locally and are not uploaded. The one exception is **cloud AI pictures** in the MV

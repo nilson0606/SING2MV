@@ -22,6 +22,8 @@ personal use.
 | yt-dlp | YouTube import | Unlicense |
 | librosa, soundfile, SciPy | audio processing | ISC / BSD |
 | Applio 3.7.1 | RVC voice conversion and training | MIT |
+| ReFlow-VAE-SVC (`0550d0e`, yxlllc) | ReFlow-VAE-SVC local voice conversion inference (reuses Applio Python env, ContentVec, and RMVPE) | MIT |
+| munch | dict attribute wrapper used by ReFlow-VAE-SVC (`install.bat` installs `munch==4.0.0` into the Applio env) | MIT |
 | basic-pitch 0.4.0 (ONNX model, installed without TensorFlow) | melody transcription | Apache-2.0 |
 | pretty_midi, mir_eval | MIDI | MIT |
 | tinysoundfont | sound-font synthesis | MIT |
@@ -40,7 +42,8 @@ personal use.
 | Sucial male/female (chorus BS-RoFormer ep267) | duet split, optional | CC BY-NC-SA 4.0 (non-commercial); installed only after accepting it; [python-audio-separator model-configs](https://github.com/nomadkaraoke/python-audio-separator/releases/tag/model-configs) |
 | Mel-RoFormer karaoke (becruily) | lead / backing split, optional | licence not verified; downloaded by hand from [python-audio-separator model-configs](https://github.com/nomadkaraoke/python-audio-separator/releases/tag/model-configs) |
 | RMVPE (`rmvpe.pt`) | pitch | from huggingface.co/lj1995/VoiceConversionWebUI (MIT) |
-| ContentVec, HiFi-GAN pretrained G/D | Applio conversion and training | downloaded by Applio (see Applio) |
+| ContentVec, HiFi-GAN pretrained G/D | Applio conversion and training (ContentVec is also reused by ReFlow-VAE-SVC) | downloaded by Applio (see Applio) |
+| NSF-HiFiGAN (`nsf_hifigan_20221211`, OpenVPI) | ReFlow-VAE-SVC 44.1 kHz neural vocoder (~53 MB) | MIT ([openvpi/vocoders](https://github.com/openvpi/vocoders/releases/tag/nsf-hifigan-v1)) |
 | chinese-hubert-base (TencentGameMate, via Applio's model repository) | optional feature model for training | MIT |
 | FLUX.2 klein 4B (Black Forest Labs, [black-forest-labs/FLUX.2-klein-4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B), revision e7b7dc2; with its Qwen3 4B text encoder) | AI picture cards (downloaded on first use, not shipped) | Apache-2.0 (the model card: open weights for commercial use under Apache 2.0; it also lists out-of-scope uses and a usage policy, which bind whoever runs the model). Not shipped: each user downloads it from Hugging Face |
 | faster-whisper medium / small (Systran) | lyric alignment | MIT (OpenAI Whisper weights) |
