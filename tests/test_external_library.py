@@ -26,8 +26,8 @@ def libs(client):
     return client.app.state.ctx.libraries
 
 
-def connect(client, folder) -> dict:
-    r = client.post("/api/library/external", json={"dir": str(folder)})
+def connect(client, folder, name="我的歌庫") -> dict:
+    r = client.post("/api/library/external", json={"dir": str(folder), "name": name})
     assert r.status_code == 200, r.text
     return r.json()["externals"][-1]
 
@@ -78,12 +78,47 @@ def titles(client):
     return {s["title"]: s.get("external", "") for s in client.get("/api/songs").json()["songs"]}
 
 
+def test_the_user_names_the_folder(client, drive):
+    (drive / "my photos").mkdir()
+    (drive / "my photos" / "a.jpg").write_bytes(b"x")
+
+    def add(folder, **kw):
+        return client.post("/api/library/external", json={"dir": str(folder), **kw})
+    r = add(drive)
+    assert r.status_code == 409 and (r.json()["error"], r.json()["detail"]) == ("library_name_needed", "")
+    for bad in ("", "  ", "a/b", "a\\b", "..", "x.", "a:b", "CON", "nul.txt", "x" * 81, 5):
+        assert add(drive, name=bad).json()["error"] == "library_name_invalid", bad
+    assert add(drive, name="my photos").json()["error"] == "library_not_empty"
+    assert [p.name for p in drive.iterdir()] == ["my photos"]      # nothing was made so far
+    ext = add(drive, name=" 我的歌庫 ").json()["externals"][-1]
+    assert Path(ext["path"]) == (drive / "我的歌庫").resolve()
+    # the library that is there is suggested, and is the same one when chosen
+    client.post("/api/library/external/remove", json={"id": ext["id"]})
+    assert add(drive).json()["detail"] == "我的歌庫"
+    assert add(drive, name="我的歌庫").json()["externals"][-1]["id"] == ext["id"]
+    # an empty folder needs no name; a drive that is not there cannot be named into being
+    (drive / "empty").mkdir()
+    assert Path(add(drive / "empty").json()["externals"][-1]["path"]) == (drive / "empty").resolve()
+
+
+def test_a_renamed_library_is_the_same_one_when_added_again(client, drive):
+    sid = make_song(client)
+    ext = connect(client, drive / "old name")
+    move(client, [sid], ext["id"])
+    add_take(client, sid)
+    (drive / "old name").rename(drive / "new name")
+    assert not client.post("/api/library/check").json()["externals"][0]["connected"]
+    again = connect(client, drive / "new name")
+    assert again["id"] == ext["id"] and len(libs(client).status()["externals"]) == 1
+    assert titles(client) == {"歌": ext["id"]} and len(takes(client)["records"]) == 1
+
+
 def test_a_drive_gets_its_own_folder_and_both_are_listed(client, drive):
     (drive / "my photos").mkdir()
     here = make_song(client, "內建")
     ext = connect(client, drive)
-    assert Path(ext["path"]) == (drive / library_drive.NEW_FOLDER).resolve()
-    assert sorted(p.name for p in drive.iterdir()) == sorted(["my photos", library_drive.NEW_FOLDER])
+    assert Path(ext["path"]) == (drive / "我的歌庫").resolve()
+    assert sorted(p.name for p in drive.iterdir()) == sorted(["my photos", "我的歌庫"])
     assert connect(client, drive)["id"] == ext["id"] and len(libs(client).status()["externals"]) == 1
     there = make_song(client, "外接")
     assert move(client, [there], ext["id"])["state"] == "done"

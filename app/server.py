@@ -203,7 +203,8 @@ def create_app(paths: Paths, *, port: int, request_shutdown: Callable[[], None] 
         body = await body_json(request)
         if ctx.move.active:
             return err("library_moving", 409)
-        res = await run_in_threadpool(library_call, ctx.libraries.add_external, body.get("dir"))
+        res = await run_in_threadpool(library_call, ctx.libraries.add_external, body.get("dir"),
+                                      body.get("name"))
         ctx.finished.request()
         return res
 

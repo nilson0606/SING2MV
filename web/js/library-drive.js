@@ -2,7 +2,7 @@
 // the built-in library and an external one.
 import { api } from './api.js';
 import { t, errorText, onLanguageChange } from './i18n.js';
-import { $, el, toast, confirmDialog, fmtBytes } from './ui.js';
+import { $, el, toast, confirmDialog, promptDialog, fmtBytes } from './ui.js';
 import { bus, state, goto, reloadSongs } from './app-state.js';
 
 const POLL_MS = 3000;
@@ -115,6 +115,7 @@ function renderSettings() {
   if (inner) rows.unshift(el('div', { class: 'item' }, el('div', { class: 'grow' }, el('b', {}, t('ext.internal')), inner)));
   const sig = JSON.stringify([document.documentElement.lang, rows.map((r) => r.textContent)]);
   if (list.dataset.sig !== sig) { list.dataset.sig = sig; list.replaceChildren(...rows); }
+  $('#lib-move').disabled = move.active;
   $('#ext-move').disabled = move.active || !lib.externals.some((e) => e.connected);
 }
 
@@ -137,11 +138,30 @@ async function remove(e) {
   await refresh();
 }
 
+// A drive, or a folder with other files: the library is a folder in there, and the user names it.
+async function addLibrary(dir) {
+  let found = '';
+  try { return await api.post('/api/library/external', { dir }); }
+  catch (err) { if (err.code !== 'library_name_needed') throw err; found = err.data.detail; }
+  let name = found || t('ext.name_default');
+  for (let problem = ''; ;) {
+    const question = found ? t('ext.name_found', dir, found) : t('ext.name_ask', dir);
+    name = await promptDialog(problem ? `${problem}\n\n${question}` : question, name, t('ext.add'));
+    if (name === null) return null;
+    try { return await api.post('/api/library/external', { dir, name }); }
+    catch (err) {
+      if (!['library_name_invalid', 'library_not_empty'].includes(err.code)) throw err;
+      problem = errorText(err);
+    }
+  }
+}
+
 $('#ext-add').addEventListener('click', async () => {
   const btn = $('#ext-add');
   btn.disabled = true;
   try {
-    const res = await api.post('/api/library/external', { dir: $('#ext-dir').value });
+    const res = await addLibrary($('#ext-dir').value);
+    if (!res) { btn.disabled = false; return; }
     const added = res.externals[res.externals.length - 1];
     $('#ext-dir').value = '';
     toast(t('ext.added', added.path), false, 8000);
@@ -150,6 +170,12 @@ $('#ext-add').addEventListener('click', async () => {
   btn.disabled = false;
 });
 $('#ext-move').addEventListener('click', () => moveDialog());
+$('#lib-move').addEventListener('click', () => {
+  if (hasExternal()) { moveDialog(); return; }
+  goto('settings');              // nowhere to move to yet: show where a drive is added
+  toast(t('ext.move_add_first'), false, 8000);
+  $('#ext-dir').focus();
+});
 
 // ---------------- choosing songs to move ----------------
 export async function moveDialog(song = null) {

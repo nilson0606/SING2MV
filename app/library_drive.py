@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import threading
 import time
@@ -25,7 +26,8 @@ from .settings import SettingsError, atomic_replace
 MARKER = settings_mod.LIBRARY_MARKER
 MOVING = ".sing2mv-moving"           # copies that are not finished
 MOVED = "moved-originals"            # the originals of moved songs, until the user deletes them
-NEW_FOLDER = "SING2MV-Library"
+_BAD_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+_DEVICE_NAMES = {"CON", "PRN", "AUX", "NUL", *(f"{d}{i}" for d in ("COM", "LPT") for i in range(1, 10))}
 CHECK_EVERY_S = 2.0
 CHUNK = 4 * 1024 * 1024
 
@@ -45,6 +47,15 @@ def is_folder(path: Path) -> bool:
         return path.is_dir()
     except OSError:
         return False
+
+
+def folder_name(value: Any) -> str:
+    """One folder name that Windows accepts as it is written."""
+    name = value.strip() if isinstance(value, str) else ""
+    if (not name or len(name) > 80 or _BAD_NAME.search(name) or name.endswith(".")
+            or name.split(".")[0].strip().upper() in _DEVICE_NAMES):
+        raise MoveError("library_name_invalid")
+    return name
 
 
 def drive_of(path: Path) -> str:
@@ -170,12 +181,18 @@ class Libraries:
                     settings_mod.set_external(self.paths, e["id"], songs=n)
 
     # ---------- adding one ----------
-    def add_external(self, value: Any) -> dict[str, Any]:
-        """Use the library in this folder too. A new or empty folder becomes a library; a drive or a folder
-        with other things in it gets its own new folder there. Nothing that exists is changed."""
+    def add_external(self, value: Any, name: Any = None) -> dict[str, Any]:
+        """Use the library in this folder too. A new or empty folder becomes a library; in a drive or a folder
+        with other things in it, the library is the folder `name` there. The user gives that name: without one
+        nothing is made and library_name_needed is raised (detail: the name of a library already there).
+        Nothing that exists is changed."""
         picked = settings_mod.check_library_path(self.paths, value, allow_root=True)
         if picked == Path(picked.anchor) or not self._can_be_library(picked):
-            picked = picked / NEW_FOLDER
+            if not is_folder(picked):
+                raise SettingsError("library_dir_not_writable")      # no such drive
+            if name is None:
+                raise MoveError("library_name_needed", self._library_in(picked))
+            picked = picked / folder_name(name)
         if not self._can_be_library(picked):
             raise MoveError("library_not_empty", str(picked))
         settings_mod.check_library_path(self.paths, str(picked))
@@ -199,6 +216,14 @@ class Libraries:
         settings_mod.set_external(self.paths, lib_id, folder, volume_of(folder), songs=len(song_ids(folder)), add=True)
         self.forget()
         return self.status(fresh=True)
+
+    @staticmethod
+    def _library_in(folder: Path) -> str:
+        """The name of a library directly in this folder, or ""."""
+        try:
+            return next((p.name for p in sorted(folder.iterdir()) if settings_mod.library_id_of(p)), "")
+        except OSError:
+            return ""
 
     @staticmethod
     def _can_be_library(folder: Path) -> bool:

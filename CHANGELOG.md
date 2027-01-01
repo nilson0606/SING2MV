@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Update: copy the files over as in *Updating* in the README, then restart SING2MV. No need to re-run `install.bat`.
+
+### Added
+- **`Move songs…` on the library page** (`web/index.html`, `web/js/library-drive.js`, `web/css/style.css`): the dialog with tick boxes and `Select all` was only reachable from Settings. Without an external library the button leads to where one is added.
+
+### Changed
+- **The user names the folder of a new external library** (`app/library_drive.py`, `app/server.py`, `web/js/library-drive.js`, `web/js/i18n.zh-TW.js`, `web/js/i18n.en.js`, `web/manual/`, `tests/test_external_library.py`): adding a whole drive, or a folder with other files in it, no longer makes a `SING2MV-Library` folder by itself. The page asks for a name; a library that is already there is suggested. An empty folder is used as it is, as before. Libraries in use are not renamed. `POST /api/library/external` takes `name` and answers `library_name_needed` without one. Bumped `API_LEVEL` / `WEB_API_LEVEL` to `3`.
+
 ## v1.2.0 (2026-12-31)
 
 Update: copy the files over as in *Updating* in the README, then run `install.bat` again to install the ReFlow-VAE-SVC inference components (~56 MB).
