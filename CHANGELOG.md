@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+Update: copy the files over as in *Updating* in the README, then restart SING2MV. No need to re-run `install.bat`.
+
+### Added
+- **`Move songs…` on the library page** (`web/index.html`, `web/js/library-drive.js`, `web/css/style.css`): the dialog with tick boxes and `Select all` was only reachable from Settings. `Choose another place…` in it takes any drive or folder as the destination, without adding it in Settings first.
+
+### Fixed
+- **The MV project list no longer waits for every photo of every project** (`app/mvstudio/core.py`, `app/api_mv.py`, `tests/test_mv_photos.py`): the first time the list was shown after a start, part of every storyboard photo of all projects was read to find files that did not come in through the page. A project's photos are now checked when it is opened, changed or rendered.
+- **Saved subtitles no longer look lost after a restart** (`web/js/library.js`, `web/css/style.css`): the `Lyric picture` block starts folded, and nothing said that lyrics with their times were saved for the song. The folded block now says how many lines are saved.
+
+### Changed
+- **The user names the folder of a new external library** (`app/library_drive.py`, `app/server.py`, `web/js/library-drive.js`, `web/js/i18n.zh-TW.js`, `web/js/i18n.en.js`, `web/manual/`, `tests/test_external_library.py`): adding a whole drive, or a folder with other files in it, no longer makes a `SING2MV-Library` folder by itself. The page asks for a name; a library that is already there is suggested. An empty folder is used as it is, as before. Libraries in use are not renamed. `POST /api/library/external` takes `name` and answers `library_name_needed` without one. Bumped `API_LEVEL` / `WEB_API_LEVEL` to `3`.
+
 ## v1.2.0 (2026-12-31)
 
 Update: copy the files over as in *Updating* in the README, then run `install.bat` again to install the ReFlow-VAE-SVC inference components (~56 MB).

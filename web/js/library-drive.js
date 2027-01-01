@@ -2,7 +2,7 @@
 // the built-in library and an external one.
 import { api } from './api.js';
 import { t, errorText, onLanguageChange } from './i18n.js';
-import { $, el, toast, confirmDialog, fmtBytes } from './ui.js';
+import { $, el, toast, confirmDialog, promptDialog, fmtBytes } from './ui.js';
 import { bus, state, goto, reloadSongs } from './app-state.js';
 
 const POLL_MS = 3000;
@@ -115,6 +115,7 @@ function renderSettings() {
   if (inner) rows.unshift(el('div', { class: 'item' }, el('div', { class: 'grow' }, el('b', {}, t('ext.internal')), inner)));
   const sig = JSON.stringify([document.documentElement.lang, rows.map((r) => r.textContent)]);
   if (list.dataset.sig !== sig) { list.dataset.sig = sig; list.replaceChildren(...rows); }
+  $('#lib-move').disabled = move.active;
   $('#ext-move').disabled = move.active || !lib.externals.some((e) => e.connected);
 }
 
@@ -137,12 +138,31 @@ async function remove(e) {
   await refresh();
 }
 
+// A drive, or a folder with other files: the library is a folder in there, and the user names it.
+async function addLibrary(dir) {
+  let found = '';
+  try { return await api.post('/api/library/external', { dir }); }
+  catch (err) { if (err.code !== 'library_name_needed') throw err; found = err.data.detail; }
+  let name = found || t('ext.name_default');
+  for (let problem = ''; ;) {
+    const question = found ? t('ext.name_found', dir, found) : t('ext.name_ask', dir);
+    name = await promptDialog(problem ? `${problem}\n\n${question}` : question, name, t('ext.add'));
+    if (name === null) return null;
+    try { return await api.post('/api/library/external', { dir, name }); }
+    catch (err) {
+      if (!['library_name_invalid', 'library_not_empty'].includes(err.code)) throw err;
+      problem = errorText(err);
+    }
+  }
+}
+
 $('#ext-add').addEventListener('click', async () => {
   const btn = $('#ext-add');
   btn.disabled = true;
   try {
-    const res = await api.post('/api/library/external', { dir: $('#ext-dir').value });
-    const added = res.externals[res.externals.length - 1];
+    const res = await addLibrary($('#ext-dir').value);
+    if (!res) { btn.disabled = false; return; }
+    const added = res.externals.find((e) => e.id === res.added);
     $('#ext-dir').value = '';
     toast(t('ext.added', added.path), false, 8000);
     await refresh();
@@ -150,16 +170,23 @@ $('#ext-add').addEventListener('click', async () => {
   btn.disabled = false;
 });
 $('#ext-move').addEventListener('click', () => moveDialog());
+$('#lib-move').addEventListener('click', () => moveDialog());
 
 // ---------------- choosing songs to move ----------------
 export async function moveDialog(song = null) {
-  const places = ['internal', ...lib.externals.filter((e) => e.connected).map((e) => e.id)];
-  if (places.length < 2) { toast(t('err.library_offline'), true); return; }
   const at = (s) => s.external || 'internal';
   const chosen = new Set(song ? [song.song_id] : []);
   let sizes = {}, disks = {};
-  const to = el('select', { 'aria-label': t('ext.move_to') }, ...places.map((p) => el('option', { value: p }, placeName(p))));
-  to.value = song ? places.find((p) => p !== at(song)) : places[1];
+  const to = el('select', { 'aria-label': t('ext.move_to') });
+  const other = el('button', { type: 'button', class: 'btn' }, t('ext.move_other'));
+  function fillPlaces(want) {
+    const ids = lib.externals.filter((e) => e.connected).map((e) => e.id);
+    // without an external library there is nowhere to move to until a place is chosen
+    to.replaceChildren(...(ids.length ? [] : [el('option', { value: '' }, t('ext.move_choose'))]),
+      ...['internal', ...ids].map((p) => el('option', { value: p }, placeName(p))));
+    to.value = want || (song && song.external ? 'internal' : ids[0] || '');
+  }
+  fillPlaces();
   const list = el('div', { class: 'list ext-move-list' });
   const all = el('input', { type: 'checkbox' });
   const sum = el('span', { class: 'muted small grow' });
@@ -170,7 +197,7 @@ export async function moveDialog(song = null) {
     const bytes = picked.reduce((n, s) => n + (sizes[s.song_id] || 0), 0);
     const free = disks[to.value] ? disks[to.value].free : null;
     sum.textContent = t('ext.move_sum', picked.length, fmtBytes(bytes)) + (free === null ? '' : ` · ${t('ext.move_free', fmtBytes(free))}`);
-    go.disabled = !picked.length || (free !== null && bytes > free);
+    go.disabled = !to.value || !picked.length || (free !== null && bytes > free);
     all.checked = picked.length > 0 && picked.length === here().length;
   }
   function draw() {
@@ -185,9 +212,20 @@ export async function moveDialog(song = null) {
   }
   all.addEventListener('change', () => { here().forEach((s) => (all.checked ? chosen.add(s.song_id) : chosen.delete(s.song_id))); draw(); });
   to.addEventListener('change', draw);
+  let picking = false;
+  other.addEventListener('click', async () => {        // any drive or folder: it becomes an external library
+    other.disabled = picking = true;
+    try {
+      const { path } = await api.post('/api/settings/pick-library');
+      picking = false;
+      const res = path && dlg.open ? await addLibrary(path) : null;
+      if (res) { await refresh(); fillPlaces(res.added); draw(); await loadSizes(); }
+    } catch (err) { toast(errorText(err), true, 8000); }
+    other.disabled = picking = false;
+  });
   const dlg = el('dialog', { class: 'ext-move-dialog', 'aria-label': t('ext.move_title') },
     el('h2', {}, t('ext.move_title')),
-    el('div', { class: 'row' }, el('span', {}, t('ext.move_to')), to),
+    el('div', { class: 'row' }, el('span', {}, t('ext.move_to')), to, other),
     el('label', { class: 'row small' }, all, t('ext.move_all')),
     list,
     el('p', { class: 'muted small' }, t('ext.move_hint')),
@@ -198,16 +236,23 @@ export async function moveDialog(song = null) {
     try { await api.post('/api/library/move', { songs, to: to.value }); dlg.close(); await refresh(); }
     catch (err) { toast(errorText(err), true, 8000); go.disabled = false; }
   });
-  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('close', () => {
+    if (picking) api.post('/api/settings/pick-library/cancel').catch(() => {});
+    dlg.remove();
+  });
   document.body.append(dlg);
   draw();
   dlg.showModal();
-  try {
-    const res = await api.get('/api/storage');
-    sizes = res.songs || {};
-    disks = { ...(res.external_disks || {}), internal: res.disk };
-    draw();
-  } catch { /* sizes are optional */ }
+  await loadSizes();
+
+  async function loadSizes() {
+    try {
+      const res = await api.get('/api/storage');
+      sizes = res.songs || {};
+      disks = { ...(res.external_disks || {}), internal: res.disk };
+      draw();
+    } catch { /* sizes are optional */ }
+  }
 }
 
 onLanguageChange(render);

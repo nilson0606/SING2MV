@@ -487,7 +487,10 @@ def _project_lock(slug: str):
     return _PROJECT_LOCKS[hash(slug) % len(_PROJECT_LOCKS)]
 
 
-def load_project_dict(slug: str) -> Dict[str, Any]:
+def load_project_dict(slug: str, *, check_photos: bool = True) -> Dict[str, Any]:
+    """check_photos=False is for the project list only: checking reads part of every photo of the project, which took
+    long over all projects the first time after a start. Opening, changing or rendering a project always checks.
+    A project without photos.json is checked anyway, as its list starts from the photos it has at that moment."""
     fp = Path(project_dir(slug)) / "project.json"
     with _project_lock(slug):
         if not fp.is_file():
@@ -497,7 +500,8 @@ def load_project_dict(slug: str) -> Dict[str, Any]:
     proj["slug"] = slug
     _apply_brand_defaults(proj)
     proj = _resolve(proj)
-    set_aside_foreign_photos(proj["illust_dir"])      # photos come in through the page only (see "photos" below)
+    if check_photos or not os.path.exists(_photo_list_path(proj["illust_dir"])):
+        set_aside_foreign_photos(proj["illust_dir"])      # photos come in through the page only (see "photos" below)
     return proj
 
 

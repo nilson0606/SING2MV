@@ -421,6 +421,7 @@ html[data-theme="day"] { --gold-edge: rgba(180, 132, 20, .55); --gold-edge-hi: r
 .pick-state { margin: 4px 0 0 32px; min-height: 0; }
 .pick-state:empty { display: none; }
 .pick.applied .pick-state { color: var(--ok); }
+.pick .pick-state.pick-kept { color: var(--ok); font-weight: 600; }
 .pick.off { opacity: .5; }
 .pick.off .pick-head, .pick.off .pick-head input, .pick.applied .pick-head input { cursor: not-allowed; }
 .pick-body { margin-top: 10px; }
@@ -460,6 +461,7 @@ html[data-theme="day"] { --gold-edge: rgba(180, 132, 20, .55); --gold-edge-hi: r
 }
 .lib-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .lib-side-title { display: inline-flex; align-items: center; gap: 8px; }
+.lib-side-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .lib-count-badge { font-variant-numeric: tabular-nums; background: var(--panel-lo); border: 1px solid var(--line); color: var(--muted); }
 .lib-add-bar { display: flex; gap: 6px; }
 .lib-add-bar input { flex: 1; min-width: 0; padding: 7px 10px; }

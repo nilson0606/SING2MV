@@ -365,7 +365,7 @@ def router(ctx: Context) -> APIRouter:
         projects = []
         for slug in core.list_project_slugs():
             try:
-                p = load_project_dict(slug)
+                p = load_project_dict(slug, check_photos=False)   # a project's photos are checked when it is opened
             except Exception:  # noqa: BLE001
                 continue
             projects.append({"slug": slug, "title": p.get("title") or "（全新空白專案）",
