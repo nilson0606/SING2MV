@@ -833,6 +833,8 @@ export default {
   "pick.lyrics_title": "字幕畫面",
   "pick.lyrics_sub": "原本的畫面沒有字幕、字幕太小太糊，或這首歌只有聲音",
   "pick.shift_applied": "已套用：目前平移 {0} 秒。要取消，把秒數改回 0.00 再按「套用」。",
+  "pick.lyrics_kept": "✓ 已存好 {0} 句字幕（歌詞和時間都在）。勾選就能查看、修改。",
+  "pick.lyrics_kept_text": "✓ 已存好歌詞，還沒對時間。勾選就能繼續。",
   "pick.lyrics_applied": "使用中：這首歌現在用的是字幕畫面。要取消，按裡面的「↩ 還原成原本的畫面」。",
   "pick.lyrics_applied_audio": "使用中：這首歌現在用的是字幕畫面。要取消，按裡面的「↩ 不用字幕畫面」。",
   "pick.shift_off_novideo": "這首歌只有聲音、沒有畫面，用不到。",

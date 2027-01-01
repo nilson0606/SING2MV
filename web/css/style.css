@@ -421,6 +421,7 @@ html[data-theme="day"] { --gold-edge: rgba(180, 132, 20, .55); --gold-edge-hi: r
 .pick-state { margin: 4px 0 0 32px; min-height: 0; }
 .pick-state:empty { display: none; }
 .pick.applied .pick-state { color: var(--ok); }
+.pick .pick-state.pick-kept { color: var(--ok); font-weight: 600; }
 .pick.off { opacity: .5; }
 .pick.off .pick-head, .pick.off .pick-head input, .pick.applied .pick-head input { cursor: not-allowed; }
 .pick-body { margin-top: 10px; }

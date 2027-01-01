@@ -833,6 +833,8 @@ export default {
   "pick.lyrics_title": "Lyric picture",
   "pick.lyrics_sub": "The picture has no lyrics, they are too small or blurry, or the song is audio only",
   "pick.shift_applied": "Applied: shifted {0} s. To undo, set it back to 0.00 and press Apply.",
+  "pick.lyrics_kept": "✓ {0} subtitle lines are saved (words and times). Tick to see or change them.",
+  "pick.lyrics_kept_text": "✓ The lyrics are saved, not timed yet. Tick to go on.",
   "pick.lyrics_applied": "In use: this song now shows the lyric picture. To undo, press \"↩ Back to the original picture\" inside.",
   "pick.lyrics_applied_audio": "In use: this song now shows the lyric picture. To undo, press \"↩ Stop using the lyric picture\" inside.",
   "pick.shift_off_novideo": "This song is audio only: there is no picture to shift against.",

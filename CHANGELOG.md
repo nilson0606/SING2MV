@@ -7,6 +7,9 @@ Update: copy the files over as in *Updating* in the README, then restart SING2MV
 ### Added
 - **`Move songs…` on the library page** (`web/index.html`, `web/js/library-drive.js`, `web/css/style.css`): the dialog with tick boxes and `Select all` was only reachable from Settings. `Choose another place…` in it takes any drive or folder as the destination, without adding it in Settings first.
 
+### Fixed
+- **Saved subtitles no longer look lost after a restart** (`web/js/library.js`, `web/css/style.css`): the `Lyric picture` block starts folded, and nothing said that lyrics with their times were saved for the song. The folded block now says how many lines are saved.
+
 ### Changed
 - **The user names the folder of a new external library** (`app/library_drive.py`, `app/server.py`, `web/js/library-drive.js`, `web/js/i18n.zh-TW.js`, `web/js/i18n.en.js`, `web/manual/`, `tests/test_external_library.py`): adding a whole drive, or a folder with other files in it, no longer makes a `SING2MV-Library` folder by itself. The page asks for a name; a library that is already there is suggested. An empty folder is used as it is, as before. Libraries in use are not renamed. `POST /api/library/external` takes `name` and answers `library_name_needed` without one. Bumped `API_LEVEL` / `WEB_API_LEVEL` to `3`.
 

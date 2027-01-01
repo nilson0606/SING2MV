@@ -833,6 +833,7 @@ function subtitlePick(song, sourcePlayer) {
   const bust = (url) => `${url}?v=${encodeURIComponent(s.shifted_at || s.imported_at || '')}`;
   const fmt = (v) => `${v > 0 ? '+' : ''}${v.toFixed(2)}`;
   let st = null;   // the server's word on the audio shift
+  let kept = null; // the saved lyrics {text, lines}: said on the folded block, or they look lost after a restart
   const stillShiftable = () => !!(picture && !lyricsOn && st && st.allowed);
 
   function block(kind, titleKey, subKey) {
@@ -892,8 +893,16 @@ function subtitlePick(song, sourcePlayer) {
     };
     set(A, aOff, aApplied, aApplied || picked === 'shift', t('pick.shift_applied', fmt(offset)));
     set(B, bOff, lyricsOn, lyricsOn || picked === 'lyrics', t(picture ? 'pick.lyrics_applied' : 'pick.lyrics_applied_audio'));
+    const n = kept ? kept.lines.length : 0;
+    const note = !bOff && !B.box.checked && kept && (n || kept.text.trim());
+    if (note) B.state.textContent = n ? t('pick.lyrics_kept', n) : t('pick.lyrics_kept_text');
+    B.state.classList.toggle('pick-kept', !!note);
     if (A.box.checked) buildShift();
     if (B.box.checked) buildLyrics();
+  }
+  async function loadKept() {
+    try { kept = await api.get(`/api/songs/${encodeURIComponent(sid)}/quickmv/lyrics?source=original`); } catch { /* keep the last answer */ }
+    show();
   }
   async function load() {
     if (!picture || lyricsOn) { st = { allowed: false, offset: (s.audio_offset_s || 0) }; show(); return; }
@@ -911,7 +920,7 @@ function subtitlePick(song, sourcePlayer) {
     show();
   });
   B.box.addEventListener('change', () => {
-    if (B.box.checked) picks.set(sid, 'lyrics'); else picks.delete(sid);
+    if (B.box.checked) picks.set(sid, 'lyrics'); else { picks.delete(sid); loadKept(); }
     show();
   });
   const onJob = () => { if (A.root.isConnected) load(); else bus.removeEventListener('job-finished', onJob); };
@@ -922,6 +931,7 @@ function subtitlePick(song, sourcePlayer) {
   });
   show();
   load();
+  loadKept();
   const openLyrics = () => {
     if (!B.box.disabled && !B.box.checked) { B.box.checked = true; B.box.dispatchEvent(new Event('change')); }
     B.root.scrollIntoView({ behavior: 'smooth', block: 'start' });
