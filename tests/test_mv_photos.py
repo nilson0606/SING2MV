@@ -506,3 +506,30 @@ def test_director_arranger_credit_roundtrip_and_render(client, root):
     ov_with = np.asarray(core.render_overlay_rgba(loaded, {"type": "lyric", "text": "L1"}))
     ov_without = np.asarray(core.render_overlay_rgba(dict(loaded, arranger=""), {"type": "lyric", "text": "L1"}))
     assert not np.array_equal(ov_with, ov_without)
+
+
+def test_the_project_list_does_not_read_the_photos(client, root, monkeypatch):
+    """The list of all projects read part of every photo the first time after a start. Photos are checked when a
+    project is opened or rendered; a project without photos.json still gets its list at once."""
+    sid, slug, pdir = project(client, root)
+    stranger = pdir / "scenes" / "scene_01.png"
+    stranger.write_bytes(png("red"))
+    read = []
+    original = core._photo_print
+    monkeypatch.setattr(core, "_photo_print", lambda p: (read.append(str(p)), original(p))[1])
+    listed = client.get("/api/mv/projects").json()["projects"]
+    assert [p["slug"] for p in listed] == [slug] and read == [] and stranger.is_file()
+    # opening it checks: the file that did not come in through the page is set aside, as before
+    data, shown = state(client, slug)
+    assert read and shown == [] and data["not_imported"]["waiting"] == 1 and not stranger.exists()
+    # a render loads the project with the check as well
+    stranger.write_bytes(png("green"))
+    core.load_project_dict(slug)
+    assert not stranger.exists()
+    # no photos.json (a project from before it): the photos there now are the user's, a later file is not
+    (pdir / "photos.json").unlink()
+    stranger.write_bytes(png("blue"))
+    client.get("/api/mv/projects")
+    assert len(json.loads((pdir / "photos.json").read_text())["photos"]) == 1
+    (pdir / "scenes" / "scene_02.png").write_bytes(png("white"))
+    assert state(client, slug)[1] == [1]
