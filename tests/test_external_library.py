@@ -29,7 +29,7 @@ def libs(client):
 def connect(client, folder, name="我的歌庫") -> dict:
     r = client.post("/api/library/external", json={"dir": str(folder), "name": name})
     assert r.status_code == 200, r.text
-    return r.json()["externals"][-1]
+    return next(e for e in r.json()["externals"] if e["id"] == r.json()["added"])
 
 
 def make_song(client, title="歌"):
@@ -96,6 +96,9 @@ def test_the_user_names_the_folder(client, drive):
     client.post("/api/library/external/remove", json={"id": ext["id"]})
     assert add(drive).json()["detail"] == "我的歌庫"
     assert add(drive, name="我的歌庫").json()["externals"][-1]["id"] == ext["id"]
+    # chosen again while another one is the last of the list: still says which one it is
+    other = connect(client, drive, name="第二個")
+    assert other["id"] != ext["id"] and connect(client, drive)["id"] == ext["id"]
     # an empty folder needs no name; a drive that is not there cannot be named into being
     (drive / "empty").mkdir()
     assert Path(add(drive / "empty").json()["externals"][-1]["path"]) == (drive / "empty").resolve()

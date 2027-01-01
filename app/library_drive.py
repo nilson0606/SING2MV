@@ -215,7 +215,7 @@ class Libraries:
         (folder / "songs").mkdir(exist_ok=True)
         settings_mod.set_external(self.paths, lib_id, folder, volume_of(folder), songs=len(song_ids(folder)), add=True)
         self.forget()
-        return self.status(fresh=True)
+        return {**self.status(fresh=True), "added": lib_id}
 
     @staticmethod
     def _library_in(folder: Path) -> str:
