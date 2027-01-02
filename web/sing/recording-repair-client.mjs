@@ -1,5 +1,6 @@
 import {repairEnabled,repairSettings} from './recording-repair.mjs';
 import {normalizeSpecialFx,hasSpecialFxType,pcmSpecialFxTypes} from './recording-special-fx.mjs';
+import {hasAnyMixOctave,normalizeMixSections} from './recording-mix-craft.mjs';
 const cached=new WeakMap();
 export async function repairAudio(raw,settings,meta,shift,progress=()=>{}){
   if(!repairEnabled(settings))return raw;
@@ -8,11 +9,17 @@ export async function repairAudio(raw,settings,meta,shift,progress=()=>{}){
   const specialFxRegions=(settings?.effectRegions??[])
     .filter(r=>r.specialFx&&r.specialFx!=='inherit')
     .map(r=>({start:r.start,end:r.end,specialFx:r.specialFx,specialFxAmount:r.specialFxAmount}));
-  const needsRegionTiming=specialFxRegions.some(r=>pcmSpecialFxTypes.includes(r.specialFx));
+  const octaveSections=hasAnyMixOctave(settings)
+    ?normalizeMixSections(settings.mixSections,3600,{stripInactive:true})
+      .filter(s=>s.subOctave>0||s.airOctave>0)
+      .map(s=>({start:s.start,end:s.end,subOctave:s.subOctave,airOctave:s.airOctave}))
+    :[];
+  const needsRegionTiming=specialFxRegions.some(r=>pcmSpecialFxTypes.includes(r.specialFx))||octaveSections.length>0;
   const workerSettings={
     ...normalized,
     ...(specialFx.type!=='off'&&specialFx.amount>0?{specialFx}:{}),
     ...(specialFxRegions.length?{effectRegions:specialFxRegions}:{}),
+    ...(octaveSections.length?{mixCraftEnabled:true,mixSections:octaveSections}:{}),
   };
   const needsReference=normalized.pitchCorrection.target==='reference'||normalized.rescue.pitchDrift||hasSpecialFxType(workerSettings,'autotune');
   const key=JSON.stringify([workerSettings,needsReference?{shift,reference:meta.post?.reference,segments:meta.post?.segments}:(needsRegionTiming?{shift}:null)]);

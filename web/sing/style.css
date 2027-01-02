@@ -678,3 +678,42 @@ details.help-fold[open]>summary::before{content:'▾'}
 details.help-fold>summary:hover{color:var(--text)}
 details.help-fold>.help{margin:6px 0 4px;padding-left:14px;border-left:2px solid var(--line)}
 .ear-switches .ear-help-fold{flex-basis:100%;margin:2px 0 0}
+
+/* Per-section Mix Craft (Stage 5) */
+#post-mix-craft-panel .post-mix-toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+#post-mix-craft-panel .post-mix-recommend-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+#post-mix-craft-panel .post-mix-recommend-row select{flex:1 1 220px;min-width:0;max-width:340px;margin:0}
+#post-mix-craft-panel .post-mix-source-note.is-locked,#post-mix-source-note.is-locked{padding:8px 12px;border-left:3px solid #e4a43d;border-radius:6px;background:color-mix(in srgb,#e4a43d 12%,transparent);color:var(--text)}
+#post-mix-craft-panel .post-mix-bpm-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--inset-bg)}
+#post-mix-craft-panel .post-mix-bpm-row label{margin:0;font-size:13px;font-weight:600;color:var(--soft)}
+#post-mix-craft-panel .post-mix-bpm-row input{width:76px;min-width:64px;margin:0}
+#post-mix-craft-panel .post-mix-bpm-row output{margin:0 0 0 auto;font-size:12px;color:var(--accent)}
+.post-mix-section-row{margin:10px 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--inset-bg)}
+.post-mix-row-head{display:grid;grid-template-columns:minmax(100px,1.1fr) repeat(2,minmax(78px,.7fr)) minmax(125px,1.1fr) auto auto;gap:8px;align-items:end}
+.post-mix-preview-group{display:inline-flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.post-mix-ab-toggle{display:inline-flex;align-items:stretch;border-radius:8px;overflow:hidden;border:1px solid var(--secondary-border)}
+.post-mix-ab-toggle button{min-height:44px;padding:0 12px;border:0;border-radius:0;font-size:13px;font-weight:700;background:transparent;color:var(--soft);margin:0}
+.post-mix-ab-toggle button+button{border-left:1px solid var(--secondary-border)}
+.post-mix-ab-toggle button[data-mix-mode="mix"][aria-pressed="true"]{background:var(--slot-color,var(--accent));color:#17222b}
+.post-mix-ab-toggle button[data-mix-mode="orig"][aria-pressed="true"]{background:#f5b041;color:#1b1204}
+.post-mix-preview-bar{margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.post-mix-preview-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.post-mix-preview-status{margin:0;flex:1 1 200px;min-width:0}
+.post-mix-preview-actions{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
+.post-mix-preview-bar button[data-mix-close],.post-mix-preview-bar button[data-mix-loop]{min-height:32px;padding:4px 10px;font-size:12px}
+.post-mix-preview-bar button[data-mix-loop][aria-pressed="true"]{background:var(--slot-color,var(--accent));color:#17222b;border-color:var(--slot-color,var(--accent));font-weight:700}
+.post-mix-preview-audio{display:block;width:100%;height:38px;margin:8px 0 0}
+.post-mix-row-head label,.post-mix-grid label{margin:0;font-size:12px;color:var(--soft);display:flex;flex-direction:column;gap:4px;min-width:0}
+.post-mix-row-head input,.post-mix-row-head select,.post-mix-grid input,.post-mix-grid select{width:100%;min-width:0;margin:0}
+.post-mix-detail{margin-top:8px;padding-top:6px;border-top:1px dashed var(--line)}
+.post-mix-detail>summary{cursor:pointer;font-size:13px;color:var(--accent);padding:4px 0;user-select:none}
+.post-mix-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin-top:8px}
+#post-mix-craft-panel :is(button,input,select,summary):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:960px){
+  .post-mix-row-head{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .post-mix-preview-group{grid-column:1/-1;flex-wrap:wrap}
+  #post-mix-craft-panel .post-mix-bpm-row output{margin-left:0;flex-basis:100%}
+}
+@media(max-width:520px){
+  .post-mix-row-head{grid-template-columns:1fr}
+}

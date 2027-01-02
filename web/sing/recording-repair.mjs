@@ -1,6 +1,7 @@
 // Offline, opt-in processing of the dry singer only. No clock or length changes.
 // Pitch synthesis follows TD-PSOLA: https://praat.org/manual/overlap-add.html
 import {hasSpecialFxType,hasAnyPitchShiftFx,hasAnyTextureSpecialFx,hasAnyPcmSpecialFx,specialFxAt,applyTextureFxChannels} from './recording-special-fx.mjs';
+import {hasAnyMixOctave,mixSectionAt} from './recording-mix-craft.mjs';
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const midi=hz=>69+12*Math.log2(hz/440),frequency=note=>440*2**((note-69)/12);
 export const rescueOptions=[
@@ -30,7 +31,7 @@ export function savedRepairSettings(value){
     ...(Object.values(r).some(Boolean)?{rescue:r}:{}),
   };
 }
-export function repairEnabled(value){const {cleanup:c,pitchCorrection:p,rescue:r}=repairSettings(value);return !!(c.noise||c.deess||c.breath||p.amount||Object.values(r).some(Boolean)||hasAnyPcmSpecialFx(value));}
+export function repairEnabled(value){const {cleanup:c,pitchCorrection:p,rescue:r}=repairSettings(value);return !!(c.noise||c.deess||c.breath||p.amount||Object.values(r).some(Boolean)||hasAnyPcmSpecialFx(value)||hasAnyMixOctave(value));}
 
 // In-place radix-2 transform; shared twiddles avoid per-frame trig/allocation.
 class FFT{
@@ -390,6 +391,79 @@ function applyPitchShiftFxChannels(channels,rate,analysis,recipe,shift=0,progres
     channels=result;
   }
   return channels;
+}
+export function applyMixCraftOctaveChannels(channels,rate,analysis,recipe,shift=0,progress=()=>{}){
+  if(!hasAnyMixOctave(recipe))return channels;
+  const n=channels[0]?.length??0;
+  if(!n)return channels;
+  const useAnalysis=analysis?.frames?.length?analysis:analyzeRepairVoice(channels,rate,progress);
+  const {frames,hop}=useAnalysis;
+  if(!frames.length)return channels;
+  const hzTrack=bridgedHzTrack(frames),guide=lowpass(dominantChannel(channels),rate,900),marks=extractPitchMarks(guide,rate,hzTrack,hop,n);
+  if(marks.length<3)return channels;
+  const half=Math.max(8,Math.round(rate*.006)),fadeLen=half*2,winLen=half*2+1;
+  const layers=[
+    {key:'subOctave',cents:-1200,hpHz:90,lpHz:2200,wetScale:.36},
+    {key:'airOctave',cents:1200,hpHz:900,lpHz:12500,wetScale:.26},
+  ];
+  const outChannels=channels.map(ch=>new Float32Array(ch));
+  for(const layer of layers){
+    const active=new Uint8Array(frames.length),amtTrack=new Float32Array(frames.length);
+    for(let i=0;i<frames.length;i++){
+      const f=frames[i],sec=mixSectionAt(recipe,f.time-shift);
+      const amt=sec?(sec[layer.key]??0):0;
+      if(amt>0&&hzTrack[i]&&(!f.hz||f.confidence>=.70)){active[i]=1;amtTrack[i]=amt/100;}
+    }
+    if(!active.some(Boolean))continue;
+    const synth=channels.map(()=>new Float32Array(n)),weights=new Float32Array(n),covered=new Uint8Array(n);
+    let cursor=0,position=marks[0].at,grains=0;
+    while(position<n){
+      while(cursor+1<marks.length&&Math.abs(marks[cursor+1].at-position)<Math.abs(marks[cursor].at-position))cursor++;
+      const mark=marks[cursor],fi=position/rate/hop,index=clamp(Math.round(fi),0,frames.length-1),hz=hzTrack[index];
+      if(!hz||Math.abs(mark.at-position)>mark.period*2){
+        while(cursor<marks.length&&marks[cursor].at<=position)cursor++;
+        if(cursor>=marks.length)break;
+        position=marks[cursor].at;continue;
+      }
+      const synthPeriod=rate/frequency(midi(hz)+layer.cents/100);
+      const radius=Math.max(8,Math.round(Math.min(mark.period,synthPeriod)));
+      const center=Math.round(position);
+      const energyGain=synthPeriod>mark.period?Math.min(1.4,Math.sqrt(synthPeriod/mark.period)):1;
+      for(let j=-radius;j<=radius;j++){
+        const dest=center+j,src=mark.at+j;if(dest<0||dest>=n||src<0||src>=n)continue;
+        const w=.5+.5*Math.cos(Math.PI*j/radius);weights[dest]+=w;
+        for(let c=0;c<channels.length;c++)synth[c][dest]+=channels[c][src]*(w*energyGain);
+      }
+      const covLo=Math.max(0,center-Math.ceil(synthPeriod*.55)),covHi=Math.min(n-1,center+Math.ceil(synthPeriod*.55));
+      for(let d=covLo;d<=covHi;d++)covered[d]=1;
+      position+=synthPeriod;
+      if(++grains%20000===0)progress('分段八度鋪底',Math.round(position/n*100));
+    }
+    let filtered=synth.map(chOut=>{
+      const buf=new Float32Array(n);
+      for(let i=0;i<n;i++)buf[i]=covered[i]?chOut[i]/Math.max(1,weights[i]):0;
+      return buf;
+    });
+    filtered=filtered.map(ch=>lowpass(highpass(ch,rate,layer.hpHz),rate,layer.lpHz));
+    const valid=new Uint8Array(n),runFwd=new Int32Array(n),eroded=new Uint8Array(n),pref=new Int32Array(n+1);
+    for(let i=0;i<n;i++){
+      const v=covered[i]&&active[clamp(Math.round(i/rate/hop),0,frames.length-1)]?1:0;
+      valid[i]=v;runFwd[i]=v?(i?runFwd[i-1]+1:1):0;
+    }
+    for(let i=n-1,bwd=0;i>=0;i--){
+      bwd=valid[i]?bwd+1:0;
+      eroded[i]=runFwd[i]>fadeLen&&bwd>fadeLen?1:0;
+    }
+    for(let i=0;i<n;i++)pref[i+1]=pref[i]+eroded[i];
+    for(let i=0;i<n;i++){
+      const avg=(pref[Math.min(n,i+half+1)]-pref[Math.max(0,i-half)])/winLen;
+      const s=avg>0?.5-.5*Math.cos(Math.PI*avg):0;
+      if(s<=0)continue;
+      const wet=layer.wetScale*sample(amtTrack,Math.min(frames.length-1,i/rate/hop))*s;
+      for(let c=0;c<outChannels.length;c++)outChannels[c][i]+=filtered[c][i]*wet;
+    }
+  }
+  return outChannels;
 }
 function breathCurve(analysis,amount){
   const {frames,hop}=analysis,curve=new Float32Array(frames.length).fill(1),typical=median(frames.filter(f=>f.hz).map(f=>f.rms));
@@ -755,8 +829,8 @@ export function repairChannels(channels,rate,value,meta={},shift=0,progress=()=>
   if(channels.some(x=>x.some(v=>!Number.isFinite(v))))throw Error('原始歌聲含有無效取樣，無法處理。');
   if(!channels[0].length)return {channels,noiseLearned:false};
   const anyRescueSpectral=settings.rescue.harshHighs||settings.rescue.muddyBoxy||settings.rescue.plosives||settings.rescue.hfPlosives||settings.rescue.phlegmClean;
-  const hasAutotune=hasSpecialFxType(value,'autotune'),hasPitchShiftFx=hasAnyPitchShiftFx(value),hasTextureFx=hasAnyTextureSpecialFx(value);
-  const needsAnalysis=!!(settings.cleanup.noise||settings.cleanup.deess||settings.cleanup.breath||settings.pitchCorrection.amount||anyRescueSpectral||settings.rescue.loudPeaks||settings.rescue.weakNotes||settings.rescue.pitchDrift||hasAutotune||hasPitchShiftFx);
+  const hasAutotune=hasSpecialFxType(value,'autotune'),hasPitchShiftFx=hasAnyPitchShiftFx(value),hasTextureFx=hasAnyTextureSpecialFx(value),hasMixOctave=hasAnyMixOctave(value);
+  const needsAnalysis=!!(settings.cleanup.noise||settings.cleanup.deess||settings.cleanup.breath||settings.pitchCorrection.amount||anyRescueSpectral||settings.rescue.loudPeaks||settings.rescue.weakNotes||settings.rescue.pitchDrift||hasAutotune||hasPitchShiftFx||hasMixOctave);
   let analysis=null,noiseLearned=false;
   if(needsAnalysis){progress('分析人聲',0);analysis=analyzeRepairVoice(channels,rate,progress);}
   if(settings.cleanup.noise||settings.cleanup.deess||anyRescueSpectral){const result=spectralCleanup(channels,rate,analysis,settings.cleanup,settings.rescue,progress);channels=result.channels;noiseLearned=result.noiseLearned;}
@@ -765,6 +839,7 @@ export function repairChannels(channels,rate,value,meta={},shift=0,progress=()=>
   if(settings.rescue.pitchDrift&&!settings.pitchCorrection.amount){progress('走音自動微調修正',0);if(settings.cleanup.noise)analysis=analyzeRepairVoice(channels,rate,progress);const plan=rescuePitchPlan(analysis,meta,shift,value);channels=applyPitchCurve(channels,rate,analysis,plan.curve,progress,'走音自動微調修正',{activeMask:plan.active});}
   if(hasAutotune){progress('電音 Auto-Tune 鎖音',0);if(settings.cleanup.noise||settings.pitchCorrection.amount||settings.rescue.pitchDrift)analysis=analyzeRepairVoice(channels,rate,progress);const plan=autotunePitchPlan(analysis,value,shift,meta);channels=applyPitchCurve(channels,rate,analysis,plan.curve,progress,'電音 Auto-Tune 鎖音',{activeMask:plan.active});}
   if(hasPitchShiftFx){progress('人聲創意變調處理',0);if((settings.cleanup.noise||settings.pitchCorrection.amount||settings.rescue.pitchDrift)&&!hasAutotune)analysis=analyzeRepairVoice(channels,rate,progress);channels=applyPitchShiftFxChannels(channels,rate,analysis,value,shift,progress);}
+  if(hasMixOctave){progress('分段八度鋪底',0);if((settings.cleanup.noise||settings.pitchCorrection.amount||settings.rescue.pitchDrift)&&!hasAutotune&&!hasPitchShiftFx)analysis=analyzeRepairVoice(channels,rate,progress);channels=applyMixCraftOctaveChannels(channels,rate,analysis,value,shift,progress);}
   if(settings.rescue.loudPeaks||settings.rescue.weakNotes){progress('自動平衡音量瑕疵',0);channels=rescueDynamics(channels,rate,analysis,settings.rescue);}
   if(hasTextureFx){progress(hasSpecialFxType(value,'bitcrusher')?'套用 8-Bit 數位顆粒':'套用復古質感紋理',0);channels=applyTextureFxChannels(channels,rate,value,shift);}
   progress('人聲處理完成',100);return {channels,noiseLearned};

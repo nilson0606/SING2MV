@@ -9,7 +9,13 @@ import {createMVLibrary} from './mv-library-client.mjs';
 import { createRecordingAudition } from './recording-audition.mjs';
 import { recordingScenes, defaultRecordingEffects, initialRecordingEffects, matchingRecordingScene, recordingEmotions, matchingRecordingEmotion, studioMasterPresets } from './recording-scenes.mjs';
 import { PITCH_DETECTOR_VERSION } from './audio.mjs';
-import { softeningProfile, recordingSofteningSuffix, recordingEffectsSuffix, vocalEffects, reverbProfile, reverbSpacePresets, specialFxPresets, specialFxGroups } from './recording-soften.mjs';
+import {
+  softeningProfile, recordingSofteningSuffix, recordingEffectsSuffix, vocalEffects,
+  reverbProfile, reverbSpacePresets, specialFxPresets, specialFxGroups,
+  mixCraftPresets, mixCraftPresetOrder, mixCraftRecommendStyles, recommendMixSections, MIX_SECTION_DEFAULTS, normalizeMixSections,
+  bpmToDelayMs, segmentsToMixSections, mergeAllMixSections, summarizeMixCraft,
+} from './recording-soften.mjs';
+import {recoverSegmentDraft} from './recording-segments.mjs';
 import { scoringProfile } from './scoring.mjs';
 import { analyseRecordingRmvpe, rescoreRecordingRmvpe } from './rmvpe-score.mjs';
 import { recordingVolume } from './recording-mix.mjs';
@@ -46,12 +52,181 @@ async function recordedAnalysis(blob, progress, pitchShift=0) {
 }
 export function createRecordingPost({store,stop,pause,download,onDelete,reference=()=>null,isRecording=()=>false}) {
   let allRows=[],rows=[],selected=null,busy=false,url=null,statusTarget='post-status',audition=null,previewSources=null,levelMatch=false;
+  const userEditedMixFor=new Set(),mergedMixFor=new Set(),mixUiRows=new Map(),mixSegmentCache=new Map(),mixBpmCache=new Map(),tapTimes=[];
+  const validBpm=v=>Number.isFinite(v)&&v>=40&&v<=240?Math.round(v):null;
+  async function resolveSongBpm(row){
+    const fromRow=validBpm(row?.post?.reference?.bpm);
+    if(fromRow)return fromRow;
+    const cacheId=row?.post?.reference?.cacheId;
+    if(!cacheId)return null;
+    const cur=reference();
+    if(cur?.cacheId===cacheId){
+      const fromCur=validBpm(cur.bpm);
+      if(fromCur)return fromCur;
+    }
+    if(mixBpmCache.has(cacheId))return mixBpmCache.get(cacheId);
+    try{
+      const res=await store.request('/library/'+encodeURIComponent(cacheId)+'/reference');
+      if(res.ok){
+        const data=await res.json();
+        const found=validBpm(data?.bpm);
+        mixBpmCache.set(cacheId,found);
+        return found;
+      }
+    }catch{}
+    mixBpmCache.set(cacheId,null);
+    return null;
+  }
+  async function syncDefaultMixBpm(row){
+    if(!row){$('post-mix-bpm').value=120;$('post-mix-bpm-out').textContent='';return;}
+    const bpm=await resolveSongBpm(row);
+    if(selected?.id!==row.id)return;
+    if(bpm){
+      $('post-mix-bpm').value=bpm;
+      $('post-mix-bpm-out').textContent=`已自動帶入歌曲 BPM：${bpm}（按拍值套用到回聲）`;
+    }else{
+      $('post-mix-bpm').value=120;
+      $('post-mix-bpm-out').textContent='';
+    }
+  }
+  const mixPreview={rowEl:null,mode:'mix',loop:true,token:0,cacheKey:'',urls:{mix:null,orig:null},start:0,end:0,audio:null};
+  function revokeMixPreviewUrls(){
+    for(const k of ['mix','orig']){if(mixPreview.urls[k]){try{URL.revokeObjectURL(mixPreview.urls[k]);}catch{}mixPreview.urls[k]=null;}}
+    mixPreview.cacheKey='';
+  }
+  function syncMixRowButtons(rowEl,mode,playing){
+    if(!rowEl)return;
+    const playBtn=rowEl.querySelector('[data-mix-play]');
+    if(playBtn)playBtn.textContent=playing?'⏹ 停止':'▶ 試聽';
+    for(const k of ['mix','orig']){
+      const b=rowEl.querySelector(`[data-mix-mode="${k}"]`);
+      if(b)b.setAttribute('aria-pressed',String(k===mode));
+    }
+  }
+  function clearMixPreview({hide=true}={}){
+    mixPreview.token++;
+    if(mixPreview.audio){
+      try{mixPreview.audio.pause();}catch{}
+      if(hide){try{mixPreview.audio.removeAttribute('src');mixPreview.audio.load();}catch{}}
+    }
+    if(mixPreview.rowEl){
+      const bar=mixPreview.rowEl.querySelector('.post-mix-preview-bar');
+      if(bar&&hide)bar.hidden=true;
+      syncMixRowButtons(mixPreview.rowEl,mixPreview.rowEl.dataset.previewMode||'mix',false);
+    }
+    if(hide){revokeMixPreviewUrls();mixPreview.rowEl=null;mixPreview.audio=null;}
+  }
+  function invalidateMixPreview(){
+    if(!mixPreview.cacheKey&&!mixPreview.urls.mix&&!mixPreview.urls.orig)return;
+    revokeMixPreviewUrls();
+    if(mixPreview.rowEl){
+      const st=mixPreview.rowEl.querySelector('.post-mix-preview-status');
+      if(st)st.textContent='設定已變更，再按「▶ 試聽」或「混音」更新音檔。';
+    }
+  }
+  async function playMixSection(rowEl,requestedMode=null){
+    if(!selected)return;
+    const s=Number(rowEl.querySelector('[data-field="start"]')?.value);
+    const e=Number(rowEl.querySelector('[data-field="end"]')?.value);
+    const bar=rowEl.querySelector('.post-mix-preview-bar');
+    const statusEl=rowEl.querySelector('.post-mix-preview-status');
+    const audio=rowEl.querySelector('.post-mix-preview-audio');
+    if(!bar||!statusEl||!audio)return;
+    if(!Number.isFinite(s)||!Number.isFinite(e)||e<=s){
+      bar.hidden=false;
+      statusEl.textContent='區段結束時間需晚於開始時間才能試聽。';
+      return;
+    }
+    const limit=selected.sourceSeconds??selected.seconds??3600;
+    const start=Math.max(0,Math.min(s,Math.max(0,limit-0.1)));
+    const end=Math.min(limit,e,start+60);
+    const mode=requestedMode||rowEl.dataset.previewMode||'mix';
+    rowEl.dataset.previewMode=mode;
+    if(mixPreview.rowEl&&mixPreview.rowEl!==rowEl)clearMixPreview();
+    bar.hidden=false;
+    syncMixRowButtons(rowEl,mode,false);
+
+    const fade=Math.min(0.003,(end-start)/4);
+    let baseDraft,mixEffects,origEffects;
+    try{
+      baseDraft=stageRecipe('5',{...draft('5'),edit:{start,end,fadeIn:fade,fadeOut:fade}});
+      const domSections=readMixSectionsFromDom({allowEmpty:true});
+      mixEffects=vocalEffects({...baseDraft.effects,mixCraftEnabled:true,mixSections:domSections},limit);
+      origEffects=vocalEffects({...baseDraft.effects,mixCraftEnabled:false,mixSections:[]},limit);
+    }catch(err){
+      statusEl.textContent=err.message;
+      return;
+    }
+    const nextKey=JSON.stringify([selected.id,start,end,baseDraft.delayMs,baseDraft.softening,baseDraft.volume,mixEffects,origEffects]);
+    if(mixPreview.cacheKey!==nextKey){
+      revokeMixPreviewUrls();
+      mixPreview.cacheKey=nextKey;
+    }
+    const token=++mixPreview.token;
+    mixPreview.rowEl=rowEl;mixPreview.mode=mode;mixPreview.start=start;mixPreview.end=end;mixPreview.audio=audio;
+    audio.loop=mixPreview.loop;
+    rowEl.querySelector('[data-mix-loop]')?.setAttribute('aria-pressed',String(mixPreview.loop));
+
+    const startPlayback=async()=>{
+      if(token!==mixPreview.token)return;
+      const liveTime=(mixPreview.rowEl===rowEl&&audio.getAttribute?.('src')&&!audio.ended&&(!Number.isFinite(audio.duration)||audio.currentTime<audio.duration-0.15))?(audio.currentTime||0):0;
+      stagePlayer.clear();audition?.stop();$('post-audio').pause();pause();
+      const targetUrl=mixPreview.urls[mode];
+      if(!targetUrl)return;
+      let seeked=false;
+      const applySeek=()=>{
+        if(seeked||!(liveTime>0))return;
+        if(Number.isFinite(audio.duration)&&audio.duration>0.1){
+          seeked=true;
+          audio.currentTime=Math.min(liveTime,Math.max(0,audio.duration-0.05));
+        }
+      };
+      if(audio.getAttribute?.('src')!==targetUrl){
+        if(liveTime>0)audio.addEventListener('loadedmetadata',applySeek,{once:true});
+        audio.src=targetUrl;
+        if(audio.readyState>=1)applySeek();
+      }else if(liveTime>0){
+        applySeek();
+      }
+      try{await audio.play();}catch(err){if(err?.name==='AbortError')return;statusEl.textContent=err.message;return;}
+      if(token!==mixPreview.token)return;
+      syncMixRowButtons(rowEl,mode,true);
+      statusEl.textContent=mode==='mix'
+        ?`🎧 混音（含分段混音）· ${start.toFixed(2)}～${end.toFixed(2)} 秒 · 切換原音／混音從同一秒接著播`
+        :`🎤 原音（無分段混音）· ${start.toFixed(2)}～${end.toFixed(2)} 秒 · 切換原音／混音從同一秒接著播`;
+    };
+
+    if(mixPreview.urls[mode]){
+      await startPlayback();
+      return;
+    }
+    await run(async row=>{
+      statusEl.textContent=mode==='mix'?'正在準備混音試聽…':'正在準備原音試聽…';
+      const rendered=await renderDraft(row,{...baseDraft,effects:mode==='mix'?mixEffects:origEffects},row.mode==='voice',msg=>{statusEl.textContent=msg;},{start,end});
+      if(token!==mixPreview.token)return;
+      mixPreview.urls[mode]=URL.createObjectURL(wavBlob(rendered));
+      await startPlayback();
+    });
+  }
+  const mixSlotKey=()=>selected?`${selected.id}:${$('post-ab-editor')?.dataset?.slot||'b'}`:'';
+  function snapshotMixUi(){
+    const key=mixSlotKey();if(!key)return;
+    try{mixUiRows.set(key,readMixSectionsFromDom({allowEmpty:true}));}catch{}
+  }
+  function mergeCachedNeutralSegments(active,cached){
+    const merged=[...active];
+    for(const c of cached){
+      if(!active.some(a=>Math.min(c.end,a.end)-Math.max(c.start,a.start)>=0.05))merged.push(c);
+    }
+    return merged.sort((a,b)=>a.start-b.start);
+  }
   const isScoped=()=>Boolean(reference()&&$('post-filter-current')?.checked);
   const backingRoute=(row,stem)=>`/library/${row.post.reference.cacheId}/${stem}`;
   const mv=createMV({beforePlay:()=>{clearAudio();pause();mvLibrary?.stopPreview();}});
   const mvLibrary=createMVLibrary({beforePlay:()=>{clearAudio();mv.pause();pause();}});
   const status=text=>{$(statusTarget).textContent=text;};
   function clearAudio(){
+    clearMixPreview();
     stagePlayer.clear();audition?.stop();
     const a=$('post-audio'),box=$('post-audio-box'),note=$('post-audio-note');
     a.pause();a.removeAttribute('src');a.load();a.hidden=true;
@@ -83,11 +258,11 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     setEffects(s.effects);volumeLabels();
   }
   const stagePlayer=createStagePlayer({
-    run,beforePlay:()=>{audition?.stop();$('post-audio').pause();pause();},
+    run,beforePlay:()=>{clearMixPreview();audition?.stop();$('post-audio').pause();pause();},
     settings:step=>stageRecipe(step,{...draft(step),edit:step==='6'?readEdit():{}}),
     render:renderWav,
   });
-  const packageMenu=createPackageMenu({read:draft,apply:applyDraft,stop:()=>{audition?.stop();stagePlayer.clear();}});
+  const packageMenu=createPackageMenu({read:draft,apply:applyDraft,stop:()=>{clearMixPreview();audition?.stop();stagePlayer.clear();}});
   $('post-audition-reset').addEventListener('click',()=>packageMenu.clear());
   function updateDirtyHint(){
     const hint=$('post-dirty-hint');
@@ -147,6 +322,12 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
       [globalFx?fxPreset.shortLabel+' '+fxAmt+'%':'',localFx?'局部特效 × '+localFx:''].filter(Boolean).join(' · '):'選用 · 全曲或局部 · 可暫停比較';
     if(!bypass&&localFx&&!globalFx)$('post-special-fx-summary').textContent=$('mix-fx-state').textContent;
     $('pitch-note').textContent=+$('post-pitch-correction').value>0?'手動音準優先，自動微調暫停。':$('post-rescue-pitch').checked?'自動微調已啟用，避開電音段落。':'音準修正已關閉。';
+    try{
+      const rawMix=readMixSectionsFromDom({allowEmpty:true});
+      $('post-mix-craft-summary').textContent=summarizeMixCraft({mixCraftEnabled:$('post-mix-craft-enabled').checked,mixSections:rawMix});
+    }catch{
+      $('post-mix-craft-summary').textContent=summarizeMixCraft({});
+    }
     try{packageMenu.describe(readEffects());}catch(error){packageMenu.updateWarnings(null);$('post-master-status').textContent=error.message;}
     updateDirtyHint();
   }
@@ -196,7 +377,178 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     type.value=value.type;field.append(type);row.append(field);
     const remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent='移除區間';remove.addEventListener('click',()=>{row.remove();updateDirtyHint();});row.append(remove);$('post-fades').append(row);
   }
-  function setEffects(value){
+  const MIX_KNOB_SPECS=[
+    ['adt','寬體雙軌疊音（%）','number',0,100,5],
+    ['subOctave','隱藏低八度（%）','number',0,100,5],
+    ['airOctave','隱藏高八度（%）','number',0,100,5],
+    ['duckSpace','空間閃避讓位（%）','number',0,100,5],
+    ['throwEcho','句尾飛躍回聲（%）','number',0,100,5],
+    ['throwMs','飛躍回聲間隔（ms）','number',100,1000,5],
+    ['throwTailSec','句尾擷取長度（秒）','number',0.3,4.0,0.1],
+    ['reverseSwell','反向殘響推升（%）','number',0,100,5],
+    ['filterSweep','濾波展開','select',[['off','關閉'],['open_end','段尾展開'],['open_start','段首展開']]],
+    ['backingDb','伴奏增減（dB）','number',-12,3,0.5],
+    ['backingTone','伴奏音色','select',[['normal','原音'],['soft','柔化'],['thin','變薄']]],
+    ['lift','副歌推舉（%）','number',0,100,5],
+  ];
+  function readMixSectionsFromDom({allowEmpty=false}={}){
+    const rowsDom=Array.from($('post-mix-sections').children);
+    if(!rowsDom.length&&allowEmpty)return [];
+    return rowsDom.map(row=>{
+      const obj={};
+      for(const el of row.querySelectorAll('[data-field]')){
+        const k=el.dataset.field;
+        obj[k]=el.dataset.type==='text'||el.tagName==='SELECT'?el.value:(el.value===''?NaN:Number(el.value));
+      }
+      return obj;
+    });
+  }
+  function addMixSectionRow(sec,{expand=false}={}){
+    const row=document.createElement('div');row.className='post-mix-section-row';
+    const data={name:'',start:0,end:5,...MIX_SECTION_DEFAULTS,...sec};
+    const head=document.createElement('div');head.className='post-mix-row-head';
+    const makeInput=(key,label,type,val,min,max,step)=>{
+      const field=document.createElement('label'),input=document.createElement('input');
+      field.textContent=label;input.type=type;input.dataset.field=key;input.dataset.type=type;
+      if(type==='number'){input.min=min;input.max=max;input.step=step;}
+      else input.maxLength=40;
+      input.value=val??'';field.append(input);return field;
+    };
+    head.append(
+      makeInput('name','區段名稱','text',data.name),
+      makeInput('start','開始（秒）','number',data.start,0,3600,0.01),
+      makeInput('end','結束（秒）','number',data.end,0,3600,0.01),
+    );
+    const presetField=document.createElement('label'),presetSel=document.createElement('select');
+    presetField.textContent='角色預設';presetSel.dataset.field='preset';
+    for(const key of mixCraftPresetOrder){
+      const opt=document.createElement('option');opt.value=key;opt.textContent=mixCraftPresets[key].label;presetSel.append(opt);
+    }
+    presetSel.value=Object.hasOwn(mixCraftPresets,data.preset)?data.preset:'none';
+    presetField.append(presetSel);head.append(presetField);
+    row.dataset.previewMode='mix';
+    const previewGroup=document.createElement('div');previewGroup.className='post-mix-preview-group';
+    const previewBtn=document.createElement('button');previewBtn.type='button';previewBtn.className='secondary';previewBtn.dataset.mixPlay='1';previewBtn.textContent='▶ 試聽';
+    previewBtn.addEventListener('click',()=>{
+      if(mixPreview.rowEl===row&&mixPreview.audio&&!mixPreview.audio.paused){
+        mixPreview.audio.pause();
+        syncMixRowButtons(row,row.dataset.previewMode||'mix',false);
+        return;
+      }
+      void playMixSection(row,row.dataset.previewMode||'mix');
+    });
+    const toggleGroup=document.createElement('div');toggleGroup.className='post-mix-ab-toggle';toggleGroup.setAttribute('role','group');toggleGroup.setAttribute('aria-label','試聽切換');
+    const mixBtn=document.createElement('button');mixBtn.type='button';mixBtn.className='secondary';mixBtn.dataset.mixMode='mix';mixBtn.setAttribute('aria-pressed','true');mixBtn.textContent='混音';
+    const origBtn=document.createElement('button');origBtn.type='button';origBtn.className='secondary';origBtn.dataset.mixMode='orig';origBtn.setAttribute('aria-pressed','false');origBtn.textContent='原音';
+    mixBtn.addEventListener('click',()=>void playMixSection(row,'mix'));
+    origBtn.addEventListener('click',()=>void playMixSection(row,'orig'));
+    toggleGroup.append(mixBtn,origBtn);
+    previewGroup.append(previewBtn,toggleGroup);
+    head.append(previewGroup);
+    const removeBtn=document.createElement('button');removeBtn.type='button';removeBtn.className='secondary';removeBtn.textContent='移除區段';
+    removeBtn.addEventListener('click',()=>{if(mixPreview.rowEl===row)clearMixPreview();if(selected)userEditedMixFor.add(selected.id);row.remove();snapshotMixUi();effectLabels();});
+    head.append(removeBtn);
+    row.append(head);
+
+    const previewBar=document.createElement('div');previewBar.className='post-mix-preview-bar';previewBar.hidden=true;
+    const previewHead=document.createElement('div');previewHead.className='post-mix-preview-head';
+    const previewStatus=document.createElement('span');previewStatus.className='post-mix-preview-status help';previewStatus.setAttribute('role','status');
+    const previewActions=document.createElement('div');previewActions.className='post-mix-preview-actions';
+    const loopBtn=document.createElement('button');loopBtn.type='button';loopBtn.className='secondary';loopBtn.dataset.mixLoop='1';loopBtn.setAttribute('aria-pressed',String(mixPreview.loop));loopBtn.textContent='🔁 循環';
+    const closePreviewBtn=document.createElement('button');closePreviewBtn.type='button';closePreviewBtn.className='secondary';closePreviewBtn.dataset.mixClose='1';closePreviewBtn.textContent='收起';
+    closePreviewBtn.addEventListener('click',()=>clearMixPreview());
+    previewActions.append(loopBtn,closePreviewBtn);
+    previewHead.append(previewStatus,previewActions);
+    const previewAudio=document.createElement('audio');previewAudio.controls=true;previewAudio.preload='metadata';previewAudio.className='post-mix-preview-audio';previewAudio.loop=mixPreview.loop;
+    loopBtn.addEventListener('click',()=>{
+      mixPreview.loop=!mixPreview.loop;
+      const pressed=String(mixPreview.loop);
+      previewAudio.loop=mixPreview.loop;
+      loopBtn.setAttribute('aria-pressed',pressed);
+      document.querySelectorAll?.('[data-mix-loop]')?.forEach(b=>b.setAttribute('aria-pressed',pressed));
+      document.querySelectorAll?.('.post-mix-preview-audio')?.forEach(a=>{a.loop=mixPreview.loop;});
+    });
+    previewAudio.addEventListener('pause',()=>{if(mixPreview.rowEl===row)syncMixRowButtons(row,row.dataset.previewMode||'mix',false);});
+    previewAudio.addEventListener('ended',()=>{if(mixPreview.rowEl===row)syncMixRowButtons(row,row.dataset.previewMode||'mix',false);});
+    previewAudio.addEventListener('play',()=>{if(mixPreview.rowEl===row)syncMixRowButtons(row,row.dataset.previewMode||'mix',true);});
+    previewBar.append(previewHead,previewAudio);
+    row.append(previewBar);
+
+    const detail=document.createElement('details');detail.className='post-mix-detail';if(expand)detail.open=true;
+    const sum=document.createElement('summary');sum.textContent='微調參數（12 項）';detail.append(sum);
+    const grid=document.createElement('div');grid.className='post-mix-grid';
+    for(const spec of MIX_KNOB_SPECS){
+      const [key,label,kind]=spec;
+      if(kind==='select'){
+        const f=document.createElement('label'),sel=document.createElement('select');
+        f.textContent=label;sel.dataset.field=key;
+        for(const [v,t] of spec[3]){const opt=document.createElement('option');opt.value=v;opt.textContent=t;sel.append(opt);}
+        sel.value=data[key];f.append(sel);grid.append(f);
+      }else{
+        grid.append(makeInput(key,label,'number',data[key],spec[3],spec[4],spec[5]));
+      }
+    }
+    detail.append(grid);row.append(detail);
+
+    presetSel.addEventListener('change',()=>{
+      const p=mixCraftPresets[presetSel.value];if(!p)return;
+      if(selected)userEditedMixFor.add(selected.id);
+      for(const [k,v] of Object.entries(p.values)){
+        if(k==='preset')continue;
+        const el=row.querySelector(`[data-field="${k}"]`);
+        if(el)el.value=v;
+      }
+      if(presetSel.value!=='none')$('post-mix-craft-enabled').checked=true;
+      invalidateMixPreview();
+      snapshotMixUi();
+      effectLabels();
+    });
+    $('post-mix-sections').append(row);
+  }
+  async function resolveRecordingSegments(row){
+    const duration=row?.sourceSeconds??row?.seconds??0;
+    const compParts=row?.segmentComposition?.draft?.parts;
+    if(Array.isArray(compParts)&&compParts.length){
+      return {parts:compParts,source:'composition',duration};
+    }
+    const cacheId=row?.post?.reference?.cacheId;
+    if(cacheId){
+      try{
+        const res=await store.request('/library/'+encodeURIComponent(cacheId)+'/segments');
+        if(res.ok){
+          const body=await res.json();
+          if(Array.isArray(body?.draft?.parts)&&body.draft.parts.length){
+            return {parts:body.draft.parts,source:'saved',duration};
+          }
+        }
+      }catch{}
+      try{
+        const rec=recoverSegmentDraft(allRows,{version:1,key:cacheId,duration:row.post.reference.duration||duration,baseId:null,parts:[]});
+        if(Array.isArray(rec?.parts)&&rec.parts.length){
+          return {parts:rec.parts,source:'recovered',duration};
+        }
+      }catch{}
+    }
+    return {parts:[],source:'none',duration};
+  }
+  async function loadDefaultMixSegments(row,{force=false}={}){
+    if(!row)return;
+    const {parts,duration}=await resolveRecordingSegments(row);
+    if(selected?.id!==row.id)return;
+    const sections=segmentsToMixSections(parts,row.post?.segments??null,duration||3600);
+    if(sections.length)mixSegmentCache.set(row.id,sections);
+    if(!force&&(userEditedMixFor.has(row.id)||mergedMixFor.has(row.id)||!sections.length))return;
+    if(force)mergedMixFor.delete(row.id);
+    $('post-mix-sections').replaceChildren();
+    sections.forEach(s=>addMixSectionRow(s));
+    snapshotMixUi();
+    $('post-mix-source-note').classList.remove('is-locked');
+    $('post-mix-source-note').textContent=sections.length
+      ?`已自動帶入錄音分段（共 ${sections.length} 段，皆為原聲無加工）。`
+      :'找不到錄音分段，可自行新增區間。';
+    effectLabels();
+  }
+  function setEffects(value,{resetMix=false}={}){
     const recipe=vocalEffects(value);
     levelMatch=recipe.levelMatch===true;
     const {cleanup:c,pitchCorrection:p,rescue:r}=repairSettings(recipe);
@@ -220,7 +572,34 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     $('post-special-fx-amount').value=sfx.type==='off'?75:sfx.amount;
     $('post-effect-regions').replaceChildren();(recipe.effectRegions??[]).forEach(addEffectRegion);
     $('post-regions').replaceChildren();recipe.regions.forEach(addRegion);
-    $('post-fades').replaceChildren();(recipe.fades??[]).forEach(addFade);effectLabels();
+    $('post-fades').replaceChildren();(recipe.fades??[]).forEach(addFade);
+    const key=mixSlotKey();
+    if(resetMix&&key)mixUiRows.delete(key);
+    $('post-mix-craft-enabled').checked=recipe.mixCraftEnabled===true;
+    const active=recipe.mixSections??[];
+    let rowsToRender=active;
+    if(!resetMix&&key){
+      const savedUi=mixUiRows.get(key);
+      const cached=selected?mixSegmentCache.get(selected.id):null;
+      if(active.length){
+        if(savedUi?.length&&active.every(a=>savedUi.some(u=>Math.abs(u.start-a.start)<0.01&&Math.abs(u.end-a.end)<0.01&&u.preset===a.preset))){
+          rowsToRender=savedUi;
+        }else if(cached?.length&&selected&&!mergedMixFor.has(selected.id)){
+          rowsToRender=mergeCachedNeutralSegments(active,cached);
+        }
+      }else if(savedUi?.length){
+        rowsToRender=savedUi;
+      }else if(cached?.length&&selected&&!mergedMixFor.has(selected.id)){
+        rowsToRender=cached;
+      }
+    }
+    $('post-mix-sections').replaceChildren();
+    rowsToRender.forEach(s=>addMixSectionRow(s));
+    if(resetMix){
+      $('post-mix-source-note').classList.remove('is-locked');
+      $('post-mix-source-note').textContent='預設可自動帶入錄音分段（皆為原聲無加工）；若不要，可一鍵合併全部並自行新增區間。';
+    }
+    effectLabels();
   }
   function addEffectRegion(value){
     const row=document.createElement('div');row.className='post-effect-region-row';
@@ -257,14 +636,16 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     const echo={amount:Number($('post-echo-amount').value),timeMs:Number($('post-echo-time').value),repeats:Number($('post-echo-repeats').value),feedback:Number($('post-echo-feedback').value),pingPong:$('post-echo-pingpong').value==='on'};
     const customEcho=echo.amount||echo.timeMs!==300||echo.repeats!==3||echo.feedback!==40||echo.pingPong;
     const specialFx={type:$('post-special-fx').value,amount:Number($('post-special-fx-amount').value)};
-    return vocalEffects({...repair,specialFxBypass:$('mix-bypass').checked,hpfHz:Number($('post-hpf').value),clarity:Number($('post-clarity').value),warmth:Number($('post-warmth').value),deharsh:Number($('post-deharsh').value),punch:Number($('post-punch').value),air:Number($('post-air').value),doubler:Number($('post-doubler').value),ducking:Number($('post-ducking').value),specialFx,normalize:$('post-normalize').checked,...(levelMatch?{levelMatch:true}:{}),eq:Object.fromEntries(['low','mid','high'].map(band=>[band,Number($('post-eq-'+band).value)])),compression:$('post-compression').value,reverb:Number($('post-reverb').value),reverbOptions:{space:$('post-reverb-space').value,decay:Number($('post-reverb-decay').value),preDelayMs:Number($('post-reverb-predelay').value)},reverbTone:{brightness:Number($('post-reverb-brightness').value),width:Number($('post-reverb-width').value)},...(customEcho?{echo}:{}),effectRegions,regions,fades});
+    const mixCraftEnabled=space&&$('post-mix-craft-enabled').checked;
+    const mixSections=!space?[]:readMixSectionsFromDom({allowEmpty:true});
+    return vocalEffects({...repair,specialFxBypass:$('mix-bypass').checked,hpfHz:Number($('post-hpf').value),clarity:Number($('post-clarity').value),warmth:Number($('post-warmth').value),deharsh:Number($('post-deharsh').value),punch:Number($('post-punch').value),air:Number($('post-air').value),doubler:Number($('post-doubler').value),ducking:Number($('post-ducking').value),specialFx,normalize:$('post-normalize').checked,...(levelMatch?{levelMatch:true}:{}),eq:Object.fromEntries(['low','mid','high'].map(band=>[band,Number($('post-eq-'+band).value)])),compression:$('post-compression').value,reverb:Number($('post-reverb').value),reverbOptions:{space:$('post-reverb-space').value,decay:Number($('post-reverb-decay').value),preDelayMs:Number($('post-reverb-predelay').value)},reverbTone:{brightness:Number($('post-reverb-brightness').value),width:Number($('post-reverb-width').value)},...(customEcho?{echo}:{}),effectRegions,regions,fades,mixCraftEnabled,mixSections});
   }
   function setEdit(value){
     const edit=recordingEdit(value);
     for(const key of ['start','end','fadeIn','fadeOut'])$('post-edit-'+key).value=edit[key]??'';
   }
   function readEdit(){return recordingEdit(Object.fromEntries(['start','end','fadeIn','fadeOut'].map(key=>{const value=$('post-edit-'+key).value;return [key,value===''?(key==='end'?null:NaN):Number(value)];})));}
-  function originalPlayhead(){return Math.round((audition?.position()??stagePlayer.position()??(($('post-audio').currentTime||0)+(selected?.postEdit?.start||0)))*100)/100;}
+  function originalPlayhead(){return Math.round((mixPreview.audio&&!mixPreview.audio.paused?mixPreview.start+(mixPreview.audio.currentTime||0):(audition?.position()??stagePlayer.position()??(($('post-audio').currentTime||0)+(selected?.postEdit?.start||0))))*100)/100;}
   function referenceName(ref) {
     if(!ref)return '尚未載入';
     return `${(ref.pitchMethod||'yin').toUpperCase()} · ${({demucs:'Demucs','bs-roformer':'BS-RoFormer','mel-roformer':'Mel-Band RoFormer'})[ref.separationModel]||'Demucs'} · ${ref.separationMethod==='residual'?'二次分離＋相減':'單次分離'} · ${ref.vocalMode==='lead'?'主唱':'人聲'} · ${Math.round(ref.duration??ref.frames.length*ref.step)} 秒`;
@@ -289,6 +670,25 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     packageMenu.controls(!busy&&editable);
     stagePlayer.controls(selected,!busy&&editable);
     for(const id of ['mix-pitch','mix-tone','mix-space','post-effects-reset'])$(id).disabled=busy||!editable;
+    for(const id of ['post-mix-craft-enabled','post-mix-recommend-style','post-mix-recommend','post-mix-load-segments','post-mix-merge-all','post-mix-section-add','post-mix-bpm','post-mix-bpm-auto','post-mix-tap','post-mix-div-quarter','post-mix-div-dotted8','post-mix-div-eighth'])$(id).disabled=busy||!editable;
+    const mixNote=$('post-mix-source-note');
+    if(mixNote){
+      if(!selected){
+        mixNote.classList.add('is-locked');
+        mixNote.textContent='⚠️ 目前尚未選取錄音，無法啟用分段混音技巧；請先在最上方「選擇已保存的錄音」挑選一筆錄音（若清單空白，請取消勾選「只顯示目前歌曲音軌」）。';
+      }else if(!editable){
+        mixNote.classList.add('is-locked');
+        mixNote.textContent='⚠️ 這筆錄音未保留獨立原始歌聲，無法啟用分段混音技巧。';
+      }else{
+        mixNote.classList.remove('is-locked');
+        if(mixNote.textContent.startsWith('⚠️')){
+          const count=$('post-mix-sections').children.length;
+          mixNote.textContent=count
+            ?`已自動帶入錄音分段（共 ${count} 段，皆為原聲無加工）。`
+            :'預設可自動帶入錄音分段（皆為原聲無加工）；若不要，可一鍵合併全部並自行新增區間。';
+        }
+      }
+    }
     $('post-rescue-fields').disabled=busy||!editable;
     $('post-effects-fields').disabled=busy||!editable;
     $('post-special-fx-fields').disabled=busy||!editable;
@@ -333,7 +733,8 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     $('post-reference-source').value='original';
     $('post-softening').value=selected?.vocalSoftening?.strength||'off';
     // Both drafts agree: saved settings, or the dry default.
-    setEffects(initialRecordingEffects(selected));
+    const initialFx=initialRecordingEffects(selected);
+    setEffects(initialFx);
     setEdit(selected?.postEdit);
     $('post-edit-info').textContent=selected?`原始錄音約 ${(selected.sourceSeconds??selected.seconds).toFixed(2)} 秒；目前成品 ${selected.seconds.toFixed(2)} 秒。剪輯秒數以套用延時後、尚未裁切的完整錄音為準。${selected.postEdit?.start?`目前播放器 0 秒對應原始錄音 ${selected.postEdit.start} 秒。`:''}`:'';
     const volume=recordingVolume(selected?.postVolume);
@@ -347,6 +748,8 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     stagePlayer.reset(selected);if(!preserveComparison)packageMenu.reset(selected);
     audition?.reset(selected,{preserve:preserveComparison});
     showScore();controls();
+    if(selected&&!initialFx?.mixSections?.length&&!userEditedMixFor.has(selected.id)&&!mergedMixFor.has(selected.id))void loadDefaultMixSegments(selected);
+    void syncDefaultMixBpm(selected);
   }
   function showScore(){const r=selected?.postResult;$('post-score').textContent=r?`${r.source==='rmvpe-v1'?'音檔重評（RMVPE）':r.source==='decoded-voice-v1'?'音檔重評':'舊版即時資料重評'} · ${r.referenceSource==='current'?'改用已載入基準':'錄音當時基準'} ${(r.reference?.pitchMethod||selected.post?.reference?.pitchMethod||'yin').toUpperCase()} · ${scoringProfile(r.scoring?.difficulty??selected.post?.scoring?.difficulty).label} · 校正 ${r.delayMs} ms · 總分 ${r.score??'—'} · 音準 ${r.pitch} · 進拍 ${r.rhythm} · 完整度 ${r.coverage} · 可計分旋律 ${r.referenceSeconds} 秒${r.baseline ? ` · 同音檔 0 ms 進拍 ${r.baseline.rhythm}` : ''}`:'';}
   function applyFilter({keepSelection=true}={}){
@@ -448,7 +851,7 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     });
   });
   $('post-filter-current')?.addEventListener('change',()=>{applyFilter({keepSelection:true});window.dispatchEvent(new Event('recording-post-scope-changed'));});
-  $('post-audio').addEventListener('play',()=>{stagePlayer.clear();audition?.stop();pause();$('post-audio-box')?.classList.remove('is-fresh');$('post-audio-box')?.classList.add('is-playing');});
+  $('post-audio').addEventListener('play',()=>{clearMixPreview();stagePlayer.clear();audition?.stop();pause();$('post-audio-box')?.classList.remove('is-fresh');$('post-audio-box')?.classList.add('is-playing');});
   for(const ev of ['pause','ended'])$('post-audio').addEventListener(ev,()=>{$('post-audio-box')?.classList.remove('is-playing');});
   $('post-recording').addEventListener('change',choose);
   $('score-recording').addEventListener('change',()=>{$('post-recording').value=$('score-recording').value;choose();});
@@ -496,11 +899,99 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
   });
   $('post-special-fx-amount').addEventListener('input',effectLabels);
   $('post-special-fx-reset').addEventListener('click',()=>{$('post-special-fx').value='off';$('post-special-fx-amount').value=75;effectLabels();});
-  $('post-effects-reset').addEventListener('click',()=>{if(!localizedConfirm('重設目前組別所有效果、局部音量、淡入淡出及特效？'))return;packageMenu.clear();$('post-softening').value='off';setEffects(defaultRecordingEffects());});
+  $('post-effects-reset').addEventListener('click',()=>{if(!localizedConfirm('重設目前組別所有效果、局部音量、淡入淡出及特效？'))return;const k=mixSlotKey();if(k)mixUiRows.delete(k);packageMenu.clear();$('post-softening').value='off';setEffects(defaultRecordingEffects());});
   $('post-audition-quick').addEventListener('click',()=>{$('post-audition-panel').open=true;void audition?.playCurrent();$('post-audition-panel').scrollIntoView({block:'start'});});
   $('post-edit-reset').addEventListener('click',()=>{setEdit();updateDirtyHint();});
   for(const id of ['post-edit-start','post-edit-end','post-edit-fadeIn','post-edit-fadeOut'])$(id).addEventListener('input',updateDirtyHint);
-  for(const id of ['post-regions','post-fades','post-effect-regions']){$(id).addEventListener('input',updateDirtyHint);$(id).addEventListener('change',updateDirtyHint);}
+  for(const id of ['post-regions','post-fades','post-effect-regions','post-mix-sections']){$(id).addEventListener('input',updateDirtyHint);$(id).addEventListener('change',updateDirtyHint);}
+  $('post-mix-craft-enabled').addEventListener('change',()=>{
+    if(selected)userEditedMixFor.add(selected.id);
+    if($('post-mix-craft-enabled').checked&&$('post-mix-sections').children.length===0){
+      const limit=selected?.sourceSeconds??selected?.seconds??3600;
+      const starters=recommendMixSections([],limit,'chorus_only',originalPlayhead());
+      starters.forEach(s=>addMixSectionRow(s,{expand:true}));
+      $('post-mix-source-note').classList.remove('is-locked');
+      $('post-mix-source-note').textContent=`已套用「${mixCraftRecommendStyles.chorus_only.label}」推薦配置（共 ${starters.length} 段），可直接按「▶ 試聽」或再微調。`;
+    }
+    snapshotMixUi();
+    effectLabels();
+  });
+  $('post-mix-sections').addEventListener('input',()=>{if(selected)userEditedMixFor.add(selected.id);invalidateMixPreview();snapshotMixUi();effectLabels();});
+  $('post-mix-sections').addEventListener('change',()=>{if(selected)userEditedMixFor.add(selected.id);invalidateMixPreview();snapshotMixUi();effectLabels();});
+  $('post-mix-recommend').addEventListener('click',()=>{
+    if(!selected)return;
+    const style=$('post-mix-recommend-style').value;
+    const limit=selected?.sourceSeconds??selected?.seconds??3600;
+    let cur=[];
+    try{cur=readMixSectionsFromDom({allowEmpty:true}).filter(s=>Number.isFinite(s.start)&&Number.isFinite(s.end)&&s.end>s.start);}catch{}
+    const next=recommendMixSections(cur,limit,style,originalPlayhead());
+    const bpm=Number($('post-mix-bpm').value);
+    if(Number.isFinite(bpm)&&bpm>=40&&bpm<=240){
+      const syncedMs=bpmToDelayMs(bpm,'dotted8');
+      for(const s of next)if(s.throwEcho>0)s.throwMs=syncedMs;
+    }
+    userEditedMixFor.add(selected.id);
+    $('post-mix-sections').replaceChildren();
+    next.forEach(s=>addMixSectionRow(s));
+    $('post-mix-craft-enabled').checked=true;
+    snapshotMixUi();
+    $('post-mix-source-note').classList.remove('is-locked');
+    $('post-mix-source-note').textContent=`已套用「${mixCraftRecommendStyles[style]?.label??style}」推薦配置（共 ${next.length} 段），可直接按「▶ 試聽」或再微調。`;
+    effectLabels();
+  });
+  $('post-mix-load-segments').addEventListener('click',()=>{if(!selected)return;userEditedMixFor.add(selected.id);mergedMixFor.delete(selected.id);void loadDefaultMixSegments(selected,{force:true});});
+  $('post-mix-merge-all').addEventListener('click',()=>{
+    if(selected){userEditedMixFor.add(selected.id);mergedMixFor.add(selected.id);}
+    $('post-mix-sections').replaceChildren(...mergeAllMixSections());
+    $('post-mix-craft-enabled').checked=false;
+    snapshotMixUi();
+    $('post-mix-source-note').classList.remove('is-locked');
+    $('post-mix-source-note').textContent='已合併全部為自選區間，請按「＋ 新增自訂區間（目前位置）」。';
+    effectLabels();
+  });
+  $('post-mix-section-add').addEventListener('click',()=>{
+    if($('post-mix-sections').children.length>=40){status('分段混音區段最多 40 段。');return;}
+    if(selected)userEditedMixFor.add(selected.id);
+    const limit=selected?.sourceSeconds??selected?.seconds??0,start=Math.min(Math.max(0,limit-.1),originalPlayhead());
+    addMixSectionRow({start,end:Math.min(limit,start+15),name:`自訂 ${$('post-mix-sections').children.length+1}`},{expand:true});
+    snapshotMixUi();
+    effectLabels();
+  });
+  const applyBpmDivision=div=>{
+    const bpm=Number($('post-mix-bpm').value);
+    try{
+      const ms=bpmToDelayMs(bpm,div);
+      const label=div==='quarter'?'1/4 拍':div==='eighth'?'1/8 拍':'附點 1/8 拍';
+      $('post-echo-time').value=ms;
+      for(const el of $('post-mix-sections').querySelectorAll('[data-field="throwMs"]'))el.value=ms;
+      $('post-mix-bpm-out').textContent=`已套用 ${bpm} BPM（${label}）→ ${ms} ms`;
+      effectLabels();
+    }catch(err){$('post-mix-bpm-out').textContent=err.message;}
+  };
+  $('post-mix-bpm-auto').addEventListener('click',async()=>{
+    if(!selected)return;
+    const bpm=await resolveSongBpm(selected);
+    if(!bpm){
+      $('post-mix-bpm-out').textContent='這首歌尚未測出固定節拍，請手動輸入 BPM 或按「輕點測速」。';
+      return;
+    }
+    $('post-mix-bpm').value=bpm;
+    applyBpmDivision('dotted8');
+  });
+  $('post-mix-tap').addEventListener('click',()=>{
+    const now=performance.now();
+    if(tapTimes.length&&now-tapTimes.at(-1)<200)return;
+    if(tapTimes.length&&now-tapTimes.at(-1)>3000)tapTimes.length=0;
+    tapTimes.push(now);
+    if(tapTimes.length>5)tapTimes.shift();
+    if(tapTimes.length>=2){
+      let sum=0;for(let i=1;i<tapTimes.length;i++)sum+=tapTimes[i]-tapTimes[i-1];
+      const bpm=Math.max(40,Math.min(240,Math.round(60000/(sum/(tapTimes.length-1)))));
+      $('post-mix-bpm').value=bpm;
+      applyBpmDivision('dotted8');
+    }
+  });
+  for(const [id,div] of [['post-mix-div-quarter','quarter'],['post-mix-div-dotted8','dotted8'],['post-mix-div-eighth','eighth']])$(id).addEventListener('click',()=>applyBpmDivision(div));
   for(const key of ['start','end'])$('post-edit-'+key+'-now').addEventListener('click',()=>{$('post-edit-'+key).value=originalPlayhead();updateDirtyHint();});
   $('post-region-add').addEventListener('click',()=>{
     if($('post-regions').children.length>=100){status('局部音量最多 100 個區段。');return;}
@@ -624,7 +1115,8 @@ export function createRecordingPost({store,stop,pause,download,onDelete,referenc
     return remixRecording(previewSources.raw,solo?[]:previewSources.tracks??[],solo?singerOnly(row):row,settings.delayMs,
       {...settings,previewWindow:interval,progress});
   }
-  audition=createRecordingAudition({run,onManualEdit:packageMenu.manualEdit,getPosition:originalPlayhead,beforePlay:()=>{stagePlayer.clear();$('post-audio').pause();pause();},
+  for(const ev of ['input','change'])$('post-ab-editor')?.addEventListener(ev,event=>{if(event?.target?.closest?.('.post-mix-preview-bar'))return;invalidateMixPreview();});
+  audition=createRecordingAudition({run,onManualEdit:packageMenu.manualEdit,getPosition:originalPlayhead,beforePlay:()=>{clearMixPreview();stagePlayer.clear();$('post-audio').pause();pause();},
     defaults:row=>({delayMs:Number.isFinite(row?.appliedDelayMs)?row.appliedDelayMs:Number.isFinite(row?.recordingDelayMs)?row.recordingDelayMs:Number($('offset').value)||0,softening:'off',volume:recordingVolume(),effects:vocalEffects(defaultRecordingEffects())}),
     initialB:(row,settings)=>{
       if(!row||row.vocalEffects||(row.vocalSoftening?.strength||'off')!=='off')return settings;

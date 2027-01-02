@@ -550,7 +550,34 @@
             <div><label for="post-echo-repeats">回聲重複次數 <output id="post-echo-repeats-value">3 次</output></label><input id="post-echo-repeats" type="range" min="1" max="8" step="1" value="3"></div>
             <div><label for="post-echo-feedback">每次保留音量 <output id="post-echo-feedback-value">40%</output></label><input id="post-echo-feedback" type="range" min="0" max="80" step="5" value="40"></div>
             <div><label for="post-echo-pingpong">回聲位置</label><select id="post-echo-pingpong"><option value="off">中央</option><option value="on">左右交替</option></select></div>
-          </div></details><details class="post-repair-panel"><summary>局部音量與人聲淡入淡出</summary>          <h3>局部音量</h3><p id="post-regions-help" class="help">以套用延時後、尚未剪輯的完整錄音秒數設定，100% 不變、0% 靜音，區段不可重疊。</p>
+          </div></details><details class="post-repair-panel" id="post-mix-craft-panel"><summary><strong>分段混音技巧（疊音／推升／飛躍回聲）</strong> <span id="post-mix-craft-summary">已關閉（6 種技法：寬體雙軌 · 隱藏八度 · 空間閃避 · 句尾飛躍回聲 · 反向殘響推升 · 伴奏讓位推舉）</span></summary>
+          <label class="check-option"><input id="post-mix-craft-enabled" type="checkbox"><span>啟用分段混音技巧</span></label>
+          <p class="help" id="post-mix-source-note">預設可自動帶入錄音分段（皆為原聲無加工）；若不要，可一鍵合併全部並自行新增區間。</p>
+          <div class="post-mix-recommend-row">
+            <select id="post-mix-recommend-style" aria-label="分段混音推薦配置">
+              <option value="ballad_arc" selected>流行抒情起伏（推薦）</option>
+              <option value="chorus_only">只加副歌疊音（最保守耐聽）</option>
+              <option value="anthem_arc">大副歌戲劇爆發（含八度與推升）</option>
+            </select>
+            <button id="post-mix-recommend" type="button" class="secondary">✨ 一鍵套用推薦配置</button>
+          </div>
+          <div class="post-mix-toolbar">
+            <button id="post-mix-load-segments" type="button" class="secondary">↩ 帶入錄音分段</button>
+            <button id="post-mix-merge-all" type="button" class="secondary">🔀 合併全部（自選區間）</button>
+            <button id="post-mix-section-add" type="button" class="secondary">＋ 新增自訂區間（目前位置）</button>
+          </div>
+          <div class="post-mix-bpm-row">
+            <label for="post-mix-bpm">曲速 BPM</label>
+            <input id="post-mix-bpm" type="number" min="40" max="240" step="1" value="120">
+            <button id="post-mix-bpm-auto" type="button" class="secondary">⚡ 自動帶入</button>
+            <button id="post-mix-tap" type="button" class="secondary">輕點測速</button>
+            <button id="post-mix-div-quarter" type="button" class="secondary">1/4 拍</button>
+            <button id="post-mix-div-dotted8" type="button" class="secondary">附點 1/8 拍</button>
+            <button id="post-mix-div-eighth" type="button" class="secondary">1/8 拍</button>
+            <output id="post-mix-bpm-out" class="help" role="status"></output>
+          </div>
+          <div id="post-mix-sections"></div>
+        </details><details class="post-repair-panel"><summary>局部音量與人聲淡入淡出</summary>          <h3>局部音量</h3><p id="post-regions-help" class="help">以套用延時後、尚未剪輯的完整錄音秒數設定，100% 不變、0% 靜音，區段不可重疊。</p>
           <div id="post-regions"></div><button id="post-region-add" type="button" class="secondary">新增區段（從目前播放位置）</button>
           <h3>人聲淡出／淡入</h3><p id="post-fades-help" class="help">只動你的人聲，伴樂與和音不變；淡出與淡入輪流，不可重疊。</p>
           <div id="post-fades"></div><button id="post-fade-add" type="button" class="secondary">新增淡出／淡入（從目前播放位置）</button></details></fieldset>

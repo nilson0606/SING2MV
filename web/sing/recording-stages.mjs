@@ -20,7 +20,7 @@ export function stageRecipe(stage,settings){
     fx.specialFxBypass=src.specialFxBypass;
     fx.effectRegions=src.effectRegions?.map(r=>n>=5?r:{...r,reverb:0,echo:0});
   }
-  if(n>=5)for(const k of ['reverb','reverbOptions','reverbTone','echo','doubler','ducking','regions','fades'])fx[k]=src[k];
+  if(n>=5)for(const k of ['reverb','reverbOptions','reverbTone','echo','doubler','ducking','regions','fades','mixCraftEnabled','mixSections'])fx[k]=src[k];
   if(n===6)fx.normalize=src.normalize;
   return {...settings,effects:vocalEffects(fx),softening:n>=4?settings.softening:'off',edit:n===6?settings.edit:{}};
 }
@@ -77,7 +77,7 @@ export function packageSettings(id,level='standard'){
 }
 export function portableSettings(settings){
   const e={...settings.effects};
-  for(const k of ['regions','fades','effectRegions','specialFx','specialFxBypass'])delete e[k];
+  for(const k of ['regions','fades','effectRegions','specialFx','specialFxBypass','mixCraftEnabled','mixSections'])delete e[k];
   return {effects:vocalEffects(e),softening:settings.softening,volume:{...settings.volume}};
 }
 // These locks constrain preset changes only. Manual edits, including resets, stay available.
@@ -86,7 +86,7 @@ export function packageLocks(saved={}){
 }
 export function applyPackage(current,preset,locks=packageLocks()){
   const old=current.effects,e={...preset.effects};
-  const keep=['specialFx','specialFxBypass','regions','fades','effectRegions'];
+  const keep=['specialFx','specialFxBypass','regions','fades','effectRegions','mixCraftEnabled','mixSections'];
   if(locks[2])keep.push('cleanup','hpfHz');
   if(locks[3])keep.push('pitchCorrection');
   if(locks[4])keep.push('eq','compression','clarity','warmth','deharsh','punch','air','levelMatch');
