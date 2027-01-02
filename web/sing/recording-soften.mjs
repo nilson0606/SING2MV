@@ -1,7 +1,19 @@
 import {recordingSceneSuffix,recordingEmotionSuffix} from './recording-scenes.mjs';
 import {savedRepairSettings,repairSettings,rescueOptions} from './recording-repair.mjs';
 import {specialFxPresets,specialFxOrder,specialFxGroups,normalizeSpecialFx,normalizeRegionSpecialFx,attachSpecialFxStage} from './recording-special-fx.mjs';
-export {specialFxPresets,specialFxOrder,specialFxGroups,normalizeSpecialFx,normalizeRegionSpecialFx};
+import {
+  mixCraftPresets,mixCraftPresetOrder,mixCraftRecommendStyles,mixCraftRecommendOrder,recommendMixSections,MIX_SECTION_DEFAULTS,isMixSectionActive,normalizeMixSections,
+  isMixCraftEnabled,hasAnyMixOctave,hasAnyMixDry,hasAnyMixDuckSpace,hasAnyMixThrow,hasAnyMixSwell,hasAnyMixBacking,
+  mixSectionAt,mixCraftExtraTail,bpmToDelayMs,segmentsToMixSections,mergeAllMixSections,summarizeMixCraft,
+  attachMixCraftDryStage,buildReverseSwellBuffer,attachMixCraftSpatialStage,
+} from './recording-mix-craft.mjs';
+export {
+  specialFxPresets,specialFxOrder,specialFxGroups,normalizeSpecialFx,normalizeRegionSpecialFx,
+  mixCraftPresets,mixCraftPresetOrder,mixCraftRecommendStyles,mixCraftRecommendOrder,recommendMixSections,MIX_SECTION_DEFAULTS,isMixSectionActive,normalizeMixSections,
+  isMixCraftEnabled,hasAnyMixOctave,hasAnyMixDry,hasAnyMixDuckSpace,hasAnyMixThrow,hasAnyMixSwell,hasAnyMixBacking,
+  mixSectionAt,mixCraftExtraTail,bpmToDelayMs,segmentsToMixSections,mergeAllMixSections,summarizeMixCraft,
+  attachMixCraftDryStage,buildReverseSwellBuffer,attachMixCraftSpatialStage,
+};
 // Graded timbre effect on the singer bus: shelf + presence dip + high cut.
 // This softens bright/breathy texture; it does not isolate or remove breath sounds.
 const presets={off:{label:'關閉',maxDb:0},light:{label:'輕度',baseDb:2,maxDb:5,shelf:3500,presence:1,cutoff:12000},medium:{label:'中度',baseDb:5,maxDb:11,shelf:2800,presence:3,cutoff:7500},strong:{label:'強烈',baseDb:10,maxDb:18,shelf:2000,presence:6,cutoff:4500}};
@@ -51,6 +63,7 @@ export function recordingEffectsSuffix(meta) {
   if(effects.reverbTone&&effects.reverbTone.width!==100)parts.push(`殘響寬度${effects.reverbTone.width}%`);
   if(effects.echo?.amount)parts.push(`回聲${effects.echo.amount}%_${effects.echo.timeMs}ms_${effects.echo.repeats}次${effects.echo.pingPong?'左右交替':''}`);
   if(effects.effectRegions?.length)parts.push(`局部效果${effects.effectRegions.length}段`);
+  if(isMixCraftEnabled(effects)){const active=(effects.mixSections??[]).filter(isMixSectionActive);if(active.length)parts.push(`分段混音${active.length}段`);}
   if(effects.normalize)parts.push('響度標準化');
   const edit=meta.postEdit;
   // [SING2MV] A fresh 分段合成 has no effects and spans the whole mix: say 未人聲後製／未剪輯 instead of a misleading full-range 剪輯 tag.
@@ -120,10 +133,13 @@ export function vocalEffects(value={},duration=3600) {
   if(!Array.isArray(value.effectRegions??[])||(value.effectRegions?.length??0)>20)throw Error('局部效果最多 20 個區段。');
   const effectRegions=(value.effectRegions??[]).map(r=>({start:number(r.start,NaN,0,duration,'效果開始秒數'),end:number(r.end,NaN,0,duration,'效果結束秒數'),reverb:number(r.reverb,reverb,0,100,'區段殘響（%）'),echo:number(r.echo,echo.amount,0,100,'區段回聲（%）'),decay:number(r.decay,profile.decay,.2,10,'區段尾音（秒）'),...normalizeRegionSpecialFx(r)})).sort((a,b)=>a.start-b.start);
   for(let i=0;i<effectRegions.length;i++)if(effectRegions[i].end<=effectRegions[i].start||(i&&effectRegions[i].start<effectRegions[i-1].end))throw Error('局部效果結束需晚於開始，且區段不可重疊。');
+  const mixCraftEnabled=value.mixCraftEnabled===true;
+  const mixSections=normalizeMixSections(value.mixSections,duration,{stripInactive:true});
   return {
     version:1,eq,compression,reverb,regions,...(value.specialFxBypass===true?{specialFxBypass:true}:{}),
     ...(hpfHz?{hpfHz}:{}),...(clarity?{clarity}:{}),...(warmth?{warmth}:{}),...(deharsh?{deharsh}:{}),...(punch?{punch}:{}),...(air?{air}:{}),...(doubler?{doubler}:{}),...(ducking?{ducking}:{}),...(specialFx.type!=='off'&&specialFx.amount>0?{specialFx}:{}),...(normalize?{normalize:true}:{}),...(value.levelMatch===true?{levelMatch:true}:{}),
     ...savedRepairSettings(value),...(custom?{reverbOptions:profile}:{}),...(tone.brightness||tone.width!==100?{reverbTone:tone}:{}),...(customEcho||effectRegions.some(r=>r.echo)?{echo}:{}),...(effectRegions.length?{effectRegions}:{}),...(fades.length?{fades}:{}),
+    ...(mixCraftEnabled?{mixCraftEnabled:true}:{}),...(mixSections.length?{mixSections}:{}),
   };
 }
 // Equal-power curve (sine/cosine): sounds even all the way down, unlike a straight line that seems to drop off at the end.
@@ -170,7 +186,7 @@ export function effectsDuration(recipe){
   const echoTail=echoes&&(echoes.amount||recipe.effectRegions?.some(r=>r.echo))?echoes.timeMs/1000*echoes.repeats:0;
   const tails={stadium:3,cave:5,bathroom:2,ktv:2,slapback:1,space:1,choir:.1};
   const tail=recipe.specialFxBypass?0:Math.max(tails[recipe.specialFx?.type]||0,...(recipe.effectRegions??[]).map(r=>tails[r.specialFx]||0));
-  return tail+Math.max(reverbDuration(recipe),echoTail,...(recipe.effectRegions??[]).map(r=>r.reverb?r.decay+reverbProfile(recipe.reverbOptions).preDelayMs/1000:0));
+  return tail+Math.max(reverbDuration(recipe),echoTail,mixCraftExtraTail(recipe),...(recipe.effectRegions??[]).map(r=>r.reverb?r.decay+reverbProfile(recipe.reverbOptions).preDelayMs/1000:0));
 }
 export function reverbImpulse(context,recipe){
   const r=reverbProfile(recipe.reverbOptions),legacy=!recipe.reverbOptions;
@@ -331,6 +347,8 @@ export function processedVoiceDry(context,source,recipe,{timeOffset=0,endLimit=I
     }
     output=sum;
   }
+  const mixCraftDry=attachMixCraftDryStage(context,output,recipe,{timeOffset,endLimit});
+  output=mixCraftDry.output;
   const specialFxStage=attachSpecialFxStage(context,output,recipe,{timeOffset,endLimit});
   output=specialFxStage.output;
   if(recipe.regions.length){
@@ -357,11 +375,12 @@ export function processedVoiceDry(context,source,recipe,{timeOffset=0,endLimit=I
     }
     append(fade);
   }
-  return {output,disconnect(){specialFxStage.disconnect();source.disconnect();for(const node of nodes)node.disconnect();}};
+  return {output,disconnect(){mixCraftDry.disconnect();specialFxStage.disconnect();source.disconnect();for(const node of nodes)node.disconnect();}};
 }
 export function attachSpatialEffects(context,source,destination,recipe,{timeOffset=0,endLimit=Infinity}={}){
   const nodes=[],sections=recipe.effectRegions??[];
-  if(!recipe.reverb&&!recipe.echo?.amount&&!sections.some(r=>r.reverb||r.echo))return {disconnect(){}};
+  if(!recipe.reverb&&!recipe.echo?.amount&&!sections.some(r=>r.reverb||r.echo))return {wetGain:null,disconnect(){}};
+  const wetBus=context.createGain();wetBus.gain.setValueAtTime(1,0);wetBus.connect(destination);nodes.push(wetBus);
   // Abbey Road 250 Hz high-pass ahead of reverb removes vocal mud before spatial generation.
   function send(region){
     if(!sections.length)return source;
@@ -385,19 +404,19 @@ export function attachSpatialEffects(context,source,destination,recipe,{timeOffs
       convolver.normalize=false;convolver.buffer=reverbImpulse(context,settings);wet.gain.value=settings.reverb/100;
       const space=reverbProfile(settings.reverbOptions).space;
       damping.type='lowpass';damping.frequency.value=Math.min(reverbSpacePresets[space].damping*2**((settings.reverbTone?.brightness??0)/50),context.sampleRate*.45);
-      input.connect(hpf);hpf.connect(convolver);convolver.connect(damping);damping.connect(wet);wet.connect(destination);
+      input.connect(hpf);hpf.connect(convolver);convolver.connect(damping);damping.connect(wet);wet.connect(wetBus);
       nodes.push(hpf,convolver,damping,wet);
     }
     const echo=settings.echo;
     if(echo?.amount)for(let k=1;k<=echo.repeats;k++){
       const delay=context.createDelay(8),gain=context.createGain();delay.delayTime.value=k*echo.timeMs/1000;gain.gain.value=echo.amount/100*(echo.feedback/100)**(k-1);
       input.connect(delay);delay.connect(gain);nodes.push(delay,gain);
-      if(echo.pingPong){const pan=context.createStereoPanner();pan.pan.value=k%2?-.8:.8;gain.connect(pan);pan.connect(destination);nodes.push(pan);}else gain.connect(destination);
+      if(echo.pingPong){const pan=context.createStereoPanner();pan.pan.value=k%2?-.8:.8;gain.connect(pan);pan.connect(wetBus);nodes.push(pan);}else gain.connect(wetBus);
     }
   }
   if(recipe.reverb||recipe.echo?.amount)addEffects(send(),recipe);
   for(const r of sections)if(r.reverb||r.echo)addEffects(send(r),{...recipe,reverb:r.reverb,reverbOptions:{...reverbProfile(recipe.reverbOptions),decay:r.decay},echo:{...recipe.echo,amount:r.echo}});
-  return {disconnect(){for(const node of nodes)node.disconnect();}};
+  return {wetGain:wetBus.gain,disconnect(){for(const node of nodes)node.disconnect();}};
 }
 export function processedVoice(context,source,recipe){
   const dry=processedVoiceDry(context,source,recipe),sum=context.createGain();dry.output.connect(sum);

@@ -1,4 +1,7 @@
-import { softenedVoice, vocalEffects, processedVoiceDry, attachSpatialEffects, effectsDuration } from './recording-soften.mjs';
+import {
+  softenedVoice, vocalEffects, processedVoiceDry, attachSpatialEffects, effectsDuration,
+  hasAnyMixDuckSpace, hasAnyMixSwell, hasAnyMixBacking, mixSectionAt, attachMixCraftSpatialStage,
+} from './recording-soften.mjs';
 import {fadeLevel} from './recording-soften.mjs';
 import { ScoringTake, validateReference } from './scoring.mjs';
 import { balanceGains, createRecordingMix, recordingVolume } from './recording-mix.mjs';
@@ -314,12 +317,37 @@ export async function remixRecording(raw, tracks, meta, ms, {softening='off',vol
   const mix=meta.fixedMixGains?fixedRecordingMix(context,voiceGate,meta,volume,{offline:true}):createRecordingMix(context,voiceGate,context.destination,{mode:meta.mode,settings:meta.balance,voiced:()=>false,volume,offline:true});
   // Attach Reverb & Echo POST-voiceGain so phrase-ending reverb tails never pump when auto-balance moves.
   const spatial=attachSpatialEffects(context,mix.postVoice,mix.bus,recipe,{timeOffset:winStart,endLimit:winEnd});
+  let swellVoice=null;
+  if(hasAnyMixSwell(recipe)){
+    const totalLen=Math.ceil(Math.max(p.when+p.duration,sourceDuration)*rate);
+    swellVoice=new Float32Array(totalLen);
+    const srcCh=repaired.getChannelData(0),dstStart=Math.max(0,Math.round(p.when*rate)),srcStart=Math.max(0,Math.round(p.source*rate));
+    const copyLen=Math.max(0,Math.min(Math.round(p.duration*rate),srcCh.length-srcStart,totalLen-dstStart));
+    if(copyLen>0)swellVoice.set(srcCh.subarray(srcStart,srcStart+copyLen),dstStart);
+  }
+  const mixCraftSpatial=attachMixCraftSpatialStage(context,mix.postVoice,mix.bus,swellVoice,rate,recipe,{timeOffset:winStart,endLimit:winEnd});
   const duckAmount=meta.mode==='mix'?(recipe.ducking||0):0;
   const duckGain=context.createGain(),duckEq=context.createBiquadFilter();
   duckEq.type='peaking';duckEq.frequency.value=1800;duckEq.Q.value=0.9;
   const backingTarget=duckAmount?duckEq:mix.input;
   if(duckAmount){duckEq.connect(duckGain);duckGain.connect(mix.input);}
-  const backingGate=context.createGain();backingGate.connect(backingTarget);
+  const useMixBacking=meta.mode==='mix'&&hasAnyMixBacking(recipe);
+  const backingToneHpf=useMixBacking?context.createBiquadFilter():null;
+  const backingToneLpf=useMixBacking?context.createBiquadFilter():null;
+  const backingSectionGain=useMixBacking?context.createGain():null;
+  const maxBackLp=Math.min(18000,rate*.45);
+  const backingGate=context.createGain();
+  if(useMixBacking){
+    backingToneHpf.type='highpass';backingToneHpf.Q.value=Math.SQRT1_2;
+    backingToneLpf.type='lowpass';backingToneLpf.Q.value=Math.SQRT1_2;
+    const initSec=mixSectionAt(recipe,winStart);
+    backingToneHpf.frequency.setValueAtTime(initSec?.backingTone==='thin'?220:20,0);
+    backingToneLpf.frequency.setValueAtTime(initSec?.backingTone==='soft'?5500:maxBackLp,0);
+    backingSectionGain.gain.setValueAtTime(initSec?.backingDb?10**(initSec.backingDb/20):1,0);
+    backingGate.connect(backingToneHpf);backingToneHpf.connect(backingToneLpf);backingToneLpf.connect(backingSectionGain);backingSectionGain.connect(backingTarget);
+  }else{
+    backingGate.connect(backingTarget);
+  }
   const gateBackingStem=Boolean(fullAudio&&(fullAudio.stem==='original'||fullAudio.stem==='vocals'));
   const gateAllNonFull=fullAudio?.stem==='original';
   const backingIndex=meta.stems?.indexOf('backing')??-1;
@@ -369,7 +397,8 @@ export async function remixRecording(raw, tracks, meta, ms, {softening='off',vol
     node.start(sAt-winStart,segment.songTime+(sAt-segment.offset),eAt-sAt);
   }
   // Automate the same two buses offline + smooth backing pocket ducking when the singer is active.
-  let sampleIndex=0,duckState={env:0,hold:0},stepIdx=0;
+  const useDuckSpace=Boolean(spatial.wetGain&&hasAnyMixDuckSpace(recipe));
+  let sampleIndex=0,duckState={env:0,hold:0},spaceDuckEnv=0,stepIdx=0;
   for(let t=winStart;t<winEnd;t+=.1){
     const sourceTime=t+shift, segment=meta.post.segments.find(s=>t>=s.offset&&t<s.offset+s.duration);
     while(sampleIndex+1<meta.post.samples.length&&meta.post.samples[sampleIndex+1].offset<=sourceTime)sampleIndex++;
@@ -379,6 +408,7 @@ export async function remixRecording(raw, tracks, meta, ms, {softening='off',vol
     const inOrig=windows.some(w=>t>=w.when&&t<w.when+w.duration);
     const inFull=fullWindows.some(w=>t>=w.when&&t<w.when+w.duration);
     const inOrigOnly=inFull||windows.some(w=>w.mode==='original'&&t>=w.when&&t<w.when+w.duration);
+    const curMixSec=(useDuckSpace||useMixBacking)?mixSectionAt(recipe,t):null;
     if(duckAmount){
       const local=recipe.regions.find(r=>t>=r.start&&t<r.end);
       const fade=fadeLevel(recipe.fades??[],t)*(local?.volume??100)/100*(volume?.voice??100)/100;
@@ -386,6 +416,23 @@ export async function remixRecording(raw, tracks, meta, ms, {softening='off',vol
       const scale=duckAmount/100;
       duckGain.gain.setTargetAtTime(10**((duckState.gainDb*scale)/20),t-winStart,.14);
       duckEq.gain.setTargetAtTime(duckState.eqDb*scale,t-winStart,.14);
+    }
+    if(useDuckSpace){
+      const local=recipe.regions.find(r=>t>=r.start&&t<r.end);
+      const fade=fadeLevel(recipe.fades??[],t)*(local?.volume??100)/100*(volume?.voice??100)/100;
+      const singing=voiced&&!inOrigOnly&&fade>.05;
+      const target=singing&&curMixSec?.duckSpace>0?curMixSec.duckSpace/100:0;
+      const tau=target>spaceDuckEnv?.06:.22;
+      spaceDuckEnv+=(target-spaceDuckEnv)*(1-Math.exp(-.1/tau));
+      spatial.wetGain.setTargetAtTime(10**((-9*spaceDuckEnv)/20),t-winStart,.06);
+    }
+    if(useMixBacking){
+      const hpTarget=curMixSec?.backingTone==='thin'?220:20;
+      const lpTarget=curMixSec?.backingTone==='soft'?5500:maxBackLp;
+      const gTarget=curMixSec?.backingDb?10**(curMixSec.backingDb/20):1;
+      backingToneHpf.frequency.setTargetAtTime(hpTarget,t-winStart,.08);
+      backingToneLpf.frequency.setTargetAtTime(lpTarget,t-winStart,.08);
+      backingSectionGain.gain.setTargetAtTime(gTarget,t-winStart,.08);
     }
     if(!meta.fixedMixGains){
       const songAt=segment?segment.songTime+t-segment.offset:0;
@@ -402,7 +449,7 @@ export async function remixRecording(raw, tracks, meta, ms, {softening='off',vol
     if(++stepIdx%100===0)await new Promise(resolve=>setTimeout(resolve,0));
   }
   const rendered=await context.startRendering();
-  mix.disconnect();spatial.disconnect();duckGain.disconnect();duckEq.disconnect();backingGate.disconnect();voiceGate.disconnect();matchGain.disconnect();processed.disconnect();singer.disconnect();
+  mix.disconnect();mixCraftSpatial.disconnect();spatial.disconnect();backingToneHpf?.disconnect();backingToneLpf?.disconnect();backingSectionGain?.disconnect();duckGain.disconnect();duckEq.disconnect();backingGate.disconnect();voiceGate.disconnect();matchGain.disconnect();processed.disconnect();singer.disconnect();
   let result=rendered;
   if(previewWindow){
     const cStart=Math.max(0,Math.round((previewWindow.start-winStart)*rate));

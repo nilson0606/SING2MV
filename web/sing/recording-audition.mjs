@@ -1,5 +1,5 @@
 // Temporary A/B renders share a source-time interval. They never write to the archive.
-import {reverbSpaces,reverbSpacePresets,specialFxPresets,specialFxGroups,vocalEffects} from './recording-soften.mjs';
+import {reverbSpaces,reverbSpacePresets,specialFxPresets,specialFxGroups,vocalEffects,summarizeMixCraft} from './recording-soften.mjs';
 import {recordingEmotionLabel,recordingEmotions,matchingRecordingEmotion} from './recording-scenes.mjs';
 import {recordingVolume} from './recording-mix.mjs';
 import {wavBlob} from './recording-process.mjs';
@@ -23,6 +23,8 @@ function ensureEcho(s){const fx=ensureEffects(s);return (fx.echo??={amount:0,tim
 const DIFF_FIELDS=[
   {key:'specialFxBypass',label:'暫停創意特效',read:s=>!!s.effects?.specialFxBypass,
     format:v=>v?'暫停':'正常',editor:{kind:'checkbox'},write:(s,v)=>{ensureEffects(s).specialFxBypass=Boolean(v);}},
+  {key:'mixCraftEnabled',label:'分段混音技巧',read:s=>!!s.effects?.mixCraftEnabled,
+    format:v=>v?'開啟':'關閉',editor:{kind:'checkbox'},write:(s,v)=>{ensureEffects(s).mixCraftEnabled=Boolean(v);}},
   {
     key:'volume.voice',label:'歌唱者音量',
     read:s=>s.volume?.voice??100,format:unit('%'),
@@ -343,6 +345,8 @@ export function settingDifferences(a,b,{includeBacking=true,pinnedKeys=null}={})
       });
     }
   }
+  const sumA=summarizeMixCraft(x),sumB=summarizeMixCraft(y);
+  if(sumA!==sumB)rows.push({key:'mixSections',label:'分段混音區段',a:sumA,b:sumB,same:false,field:null});
   return rows;
 }
 function kWeightCoeffs(sr){
